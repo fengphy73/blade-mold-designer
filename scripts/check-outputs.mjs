@@ -8,6 +8,7 @@ import { bladePlanformSvg, rootSlitLayers, slitSegments } from '../js/svg-blade.
 import { configFileText } from '../js/model.js';
 import { RS, featureDistance, edgeDistance, featureCutLength, rootSlitWeights, rootSlitSwitchLines, outlinePolygon } from '../js/root-slits.js';
 import { paramSets, formLike, hashOutputs } from './output-hashes.mjs';
+import { buildRod, neighborGap } from '../js/integrated-rod.js';
 import { readFileSync } from 'fs';
 
 const config = validateConfig(defaultConfig());
@@ -445,6 +446,90 @@ for (const [name, o] of extremes) {
 }
 console.log(`extreme parameter sets: ${extremes.length} × 3 modes laid out without errors`);
 console.log(`root-slit checks: ${rsTests}`);
+
+// ---------------------------------------------------------------------------
+// v1.4.0 一體連接棒。關閉時既有輸出必須跟 v1.2.2 逐位元相同。
+// ---------------------------------------------------------------------------
+console.log('\n=== v1.4.0 integrated rod ===');
+{
+  const plain = hashOutputs(hashMods, formLike(defaultConfig(), {}));
+  const rodOff = hashOutputs(hashMods, formLike(defaultConfig(), {}, { integratedRod: false, rodBladeCount: 9, rodExtraMode: 'nope' }));
+  const rodOn = hashOutputs(hashMods, formLike(defaultConfig(), {}, { integratedRod: true, rodBladeCount: 7, rodExtraMode: 'gap' }), { skipConfig: true });
+  rsCheck(same(rodOff, plain), 'rod fields present but off: every existing output hash stays the same');
+  rsCheck(same(rodOn.svg, plain.svg) && same(rodOn.molds, plain.molds) && same(rodOn.blades, plain.blades), 'rod on: SVG, mold STL and blade STL hashes stay the same');
+  const savedOff = configFileText(validateConfig(defaultConfig()));
+  rsCheck(!savedOff.includes('integratedRod') && !savedOff.includes('rodBlade'), 'rod off: parameter file does not mention the new fields');
+  const savedOn = configFileText(validateConfig({ ...defaultConfig(), integratedRod: true, rodBladeCount: 7, rodExtraMode: 'gap' }));
+  rsCheck(savedOn.includes('"integratedRod": true') && savedOn.includes('"rodBladeCount": 7'), 'rod on: parameter file keeps the choice');
+}
+
+const rodExpect = {
+  5: { ext: [39.2, 59.9, 28.2], vol: 23191, h: 13.92, extra: 0, gaps: { 3: 19.5, 4: 13.7, 5: 9.6 } },
+  6: { ext: [39.1, 59.9, 27.9], vol: 22893, h: 13.86, extra: 2, gaps: { 6: 6.6 } },
+  7: { ext: [38.9, 59.9, 27.5], vol: 22556, h: 13.78, extra: 4.3, gaps: { 7: 4.4 } }
+};
+const near = (a, b, tol, msg) => rsCheck(Math.abs(a - b) <= tol, `${msg}: got ${a}, reference ${b}, tol ${tol}`);
+const baseRod = validateConfig(defaultConfig());
+for (const N of [5, 6, 7]) {
+  const built = await buildRod(baseRod, N, 'table');
+  const analysis = meshAnalysis(built.printed.positions, built.printed.indices);
+  const exp = rodExpect[N];
+  console.log(JSON.stringify({
+    N, watertight: analysis.watertight, components: analysis.components,
+    volume: +analysis.volume.toFixed(1), extents: built.info.extents.map(v => +v.toFixed(2)),
+    h: +built.info.h.toFixed(3), extra: built.info.extra, area303: +built.info.areas[30.3].toFixed(1)
+  }));
+  rsCheck(analysis.watertight && analysis.components === 1 && analysis.volume > 0, `N=${N} single closed solid`);
+  near(built.info.extents[0], exp.ext[0], 0.25, `N=${N} width`);
+  near(built.info.extents[1], exp.ext[1], 0.05, `N=${N} length`);
+  near(built.info.extents[2], exp.ext[2], 0.25, `N=${N} height`);
+  near(analysis.volume, exp.vol, exp.vol * 0.015, `N=${N} volume`);
+  near(built.info.h, exp.h, 0.05, `N=${N} h`);
+  rsCheck(built.info.extra === exp.extra, `N=${N} extra angle`);
+  near(built.info.areas[30.3], 150, 1, `N=${N} section at R30.3`);
+  near(built.info.yMin, 12.8, 0.02, `N=${N} inner radius`);
+  near(23.5 - built.info.yMin, 10.7, 0.05, `N=${N} hole center from tip`);
+  for (const [n, g] of Object.entries(exp.gaps)) {
+    const got = neighborGap(built.assembly, built.info.xr, built.info.zr, Number(n), 2500);
+    console.log(`  gap N=${n}: ${got.toFixed(2)} (reference ${g})`);
+    near(got, g, 0.45, `neighbor gap at ${n} blades`);
+    rsCheck(got > 2, `N=${n} parts stay apart`);
+  }
+}
+function twistStations(delta) {
+  return validateConfig({
+    ...defaultConfig(),
+    stations: defaultConfig().stations.map(s => (s.y === 30 || s.y === 75) ? { ...s, twist: +(s.twist + delta).toFixed(3) } : { ...s })
+  });
+}
+const twistExpect = {
+  '-10:5': { extra: 3, h: 14.03, ext: [39.2, 59.9, 29.0], vol: 24235 },
+  '-10:7': { extra: 14.4, h: 13.78, ext: [38.9, 59.9, 27.5], vol: 22542 },
+  '10:5': { extra: 0, h: 13.53, ext: [37.6, 59.9, 26.4], vol: 21777 },
+  '10:7': { extra: 0, h: 13.53, ext: [37.6, 59.9, 26.4], vol: 21777 }
+};
+const volumes = {};
+for (const delta of [-10, 10]) {
+  const twisted = twistStations(delta);
+  for (const N of [5, 7]) {
+    const built = await buildRod(twisted, N, 'table');
+    const analysis = meshAnalysis(built.printed.positions, built.printed.indices);
+    const exp = twistExpect[`${delta}:${N}`];
+    volumes[`${delta}:${N}`] = analysis.volume;
+    console.log(JSON.stringify({
+      delta, N, watertight: analysis.watertight, extra: built.info.extra,
+      h: +built.info.h.toFixed(2), ext: built.info.extents.map(v => +v.toFixed(1)), vol: +analysis.volume.toFixed(0),
+      twist: [+built.info.twistAtRoot.toFixed(1), +built.info.twistAtEnd.toFixed(1)]
+    }));
+    rsCheck(analysis.watertight && analysis.components === 1, `twist ${delta} N=${N} still one closed solid`);
+    rsCheck(built.info.extra === exp.extra, `twist ${delta} N=${N} extra`);
+    near(built.info.h, exp.h, 0.08, `twist ${delta} N=${N} h`);
+    near(built.info.extents[2], exp.ext[2], 0.35, `twist ${delta} N=${N} height`);
+    near(analysis.volume, exp.vol, exp.vol * 0.02, `twist ${delta} N=${N} volume`);
+  }
+}
+rsCheck(Math.abs(volumes['-10:5'] - volumes['10:5']) > 500, 'changing root twist by 10° changes the rod, so the surface is not a fixed angle');
+console.log(`integrated-rod checks included in the ${rsTests} assertions above`);
 
 if (failed) {
   console.error('\nCHECK FAILED');

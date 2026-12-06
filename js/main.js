@@ -7,6 +7,9 @@ import { rootSlitSwitchLines, rootSlitOutlineStart } from './root-slits.js';
 import { buildMold } from './mesh.js';
 import { buildBlade } from './blade.js';
 import { meshToStl } from './stl.js';
+import {
+  buildRod, neighborGap, previewBladeMesh, shiftMesh, fileNameForCount, stlTitleForCount, reportFromBuilds
+} from './integrated-rod.js';
 import { bladePlanformSvg } from './svg-blade.js';
 import { packRibSheets, ribBaseSvg, ribStations } from './svg-ribs.js';
 import { drawAll, bindJointControls } from './preview2d.js';
@@ -25,6 +28,8 @@ const $ = id => document.getElementById(id);
 const val = id => Number($(id).value);
 let config = null;
 let toastTimer;
+let rodToken = 0;
+let rodTimer = 0;
 
 function readForm() {
   const c = Object.fromEntries(ids.map(id => [id, val(id)]));
@@ -37,6 +42,9 @@ function readForm() {
   c.slitPattern2 = $('slitPattern2').value;
   c.rootSlitMode = $('rootSlitMode').value;
   for (const id of rootSlitIds) c[id] = $(id).value === '' ? undefined : Number($(id).value);
+  c.integratedRod = $('integratedRod').checked;
+  c.rodBladeCount = Number($('rodBladeCount').value);
+  c.rodExtraMode = $('rodExtraMode').value;
   c.stations = Array.from($('stationRows').querySelectorAll('tr'), row => ({
     y: Number(row.querySelector('[data-key="y"]').value),
     chord: Number(row.querySelector('[data-key="chord"]').value),
@@ -291,6 +299,123 @@ function drawBladeParts(c, blades) {
   });
 }
 
+const PREVIEW3D_SUBTITLE = '與即將下載的 STL 同一份封閉網格。拖曳旋轉、滾輪縮放；可按零件開關。';
+
+function syncRodChrome(c) {
+  const on = Boolean(c?.integratedRod);
+  $('integratedRodFields').hidden = !on;
+  const ribs = $('toolingMode').value === 'ribs';
+  if (on) $('preview3dPanel').hidden = false;
+  else if (ribs) $('preview3dPanel').hidden = true;
+  const subtitle = $('preview3dSubtitle');
+  if (subtitle) subtitle.textContent = on
+    ? '打開一體連接棒時，這裡改畫連接棒和葉片根部（跟下載的棒同一份網格）。拖曳旋轉、滾輪縮放。'
+    : PREVIEW3D_SUBTITLE;
+}
+
+function rodBuildCount(picked) {
+  return picked <= 5 ? 5 : picked;
+}
+
+function showRodResult(result, gaps) {
+  const info = result.info;
+  const [w, len, hgt] = info.extents.map(v => v.toFixed(1));
+  const gapText = Object.entries(gaps).map(([n, g]) => `${n} 片時約 ${Number(g).toFixed(1)} mm`).join('，');
+  const which = info.count <= 5 ? '3–5 片通用' : `${info.count} 片專用`;
+  $('integratedRodResult').textContent = `${which}：多斜角 ${info.extra.toFixed(1)}°（${info.source}）。棒長 ${info.length.toFixed(1)} mm，躺著印外框約 ${w} × ${len} × ${hgt} mm。棒離葉片 ${info.h.toFixed(2)} mm，實心約 ${info.weight.toFixed(1)} g。相鄰棒最近：${gapText}。圓盤外最細的截面約 ${info.minShankArea.toFixed(0)} mm²。`;
+}
+
+function renderRodButtons(c) {
+  const box = $('integratedRodDownloads');
+  box.innerHTML = '';
+  if (!c.integratedRod) return;
+  const picked = Number(c.rodBladeCount);
+  const add = (label, fn) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.addEventListener('click', fn);
+    box.append(btn);
+  };
+  add(picked <= 5 ? '下載 3–5 片通用 STL' : `下載 ${picked} 片專用 STL`, () => downloadRod(c, rodBuildCount(picked)));
+  add('下載三種連接棒和尺寸報告', () => downloadRodSet(c));
+}
+
+async function downloadRod(c, N) {
+  showToast('正在建立連接棒 STL…');
+  try {
+    const result = await buildRod(c, N, c.rodExtraMode);
+    const name = fileNameForCount(N);
+    saveBlob(new Blob([meshToStl(result.printed, stlTitleForCount(N))]), name);
+    showToast(`${name} 已下載。棒後面貼床、曲面朝上。`);
+  } catch (e) { showToast(e.message); }
+}
+
+async function downloadRodSet(c) {
+  showToast('正在建立三種連接棒…');
+  try {
+    const rows = [];
+    for (const N of [5, 6, 7]) rows.push(await buildRod(c, N, c.rodExtraMode));
+    const gapOf = (row, n) => +neighborGap(row.assembly, row.info.xr, row.info.zr, n, 2500).toFixed(1);
+    const gaps = {
+      '3to5': { '3片': gapOf(rows[0], 3), '4片': gapOf(rows[0], 4), '5片': gapOf(rows[0], 5) },
+      '6': { '6片': gapOf(rows[1], 6) },
+      '7': { '7片': gapOf(rows[2], 7) }
+    };
+    rows.forEach((row, i) => {
+      const N = [5, 6, 7][i];
+      setTimeout(() => {
+        saveBlob(new Blob([meshToStl(row.printed, stlTitleForCount(N))]), fileNameForCount(N));
+      }, i * 280);
+    });
+    const report = reportFromBuilds(rows, gaps);
+    setTimeout(() => {
+      saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), 'integrated-rod-report.json');
+    }, 900);
+    showToast('三種連接棒 STL 和尺寸報告已開始下載。');
+  } catch (e) { showToast(e.message); }
+}
+
+function scheduleRod(c) {
+  const token = ++rodToken;
+  renderRodButtons(c);
+  if (!c.integratedRod) {
+    $('integratedRodResult').textContent = '打開之後會算出多斜角、外框尺寸，以及跟旁邊那支棒的距離。';
+    return;
+  }
+  const picked = Number(c.rodBladeCount);
+  const buildN = rodBuildCount(picked);
+  $('integratedRodResult').textContent = '正在算連接棒和貼合曲面…';
+  const info = document.getElementById('preview3dInfo');
+  if (info) info.textContent = '正在算一體連接棒…';
+  clearTimeout(rodTimer);
+  rodTimer = setTimeout(() => runRodPreview(c, token, picked, buildN), 80);
+}
+
+function runRodPreview(c, token, picked, buildN) {
+  buildRod(c, buildN, c.rodExtraMode).then(result => {
+    if (token !== rodToken || !config?.integratedRod) return;
+    const counts = picked <= 5 ? [3, 4, 5] : [picked];
+    const gaps = {};
+    for (const n of counts) gaps[n] = neighborGap(result.assembly, result.info.xr, result.info.zr, n, 2000);
+    showRodResult(result, gaps);
+    const y0 = bladeSvgStart(c);
+    const tip = c.stations.at(-1).y;
+    const y1 = Math.min(tip, Math.max(y0 + 30, 95));
+    const blade = shiftMesh(previewBladeMesh(c, result.info.extra, y0, y1), result.printShift.dx, 0, result.printShift.dz);
+    $('preview3dPanel').hidden = false;
+    updatePreview3d(c, [], 'rod', [
+      { name: 'rod:part', label: '一體連接棒', color: 0x3d6f9a, mesh: result.printed },
+      { name: 'rod:blade', label: '葉片根部（凹面貼棒）', color: 0xb08968, mesh: blade, opacity: 0.55 }
+    ]);
+  }).catch(err => {
+    if (token !== rodToken) return;
+    const message = err?.message || '連接棒算不出來。';
+    $('integratedRodResult').textContent = message;
+    showToast(message);
+  });
+}
+
 function update() {
   try {
     config = readForm();
@@ -302,18 +427,25 @@ function update() {
     updateLabels(config);
     drawAll(config);
     const mode = $('toolingMode').value;
+    if (config.rodNotes?.length) {
+      $('rodBladeCount').value = String(config.rodBladeCount);
+      $('rodExtraMode').value = config.rodExtraMode;
+      showToast(config.rodNotes.join(' '));
+    }
+    syncRodChrome(config);
     if (mode === 'blade') {
       const blades = config.printableSegments.map((_, i) => buildBlade(config, i));
       drawBladeParts(config, blades);
-      updatePreview3d(config, blades, 'blade');
+      if (!config.integratedRod) updatePreview3d(config, blades, 'blade');
     } else {
       const molds = [];
       for (let i = 0; i < config.printableSegments.length; i++) {
         for (const kind of ['lower', 'upper']) molds.push(buildMold(config, i, kind));
       }
       drawParts(config, molds);
-      if (mode !== 'ribs') updatePreview3d(config, molds, 'printed');
+      if (mode !== 'ribs' && !config.integratedRod) updatePreview3d(config, molds, 'printed');
     }
+    scheduleRod(config);
     try { renderRibDownloads(config); }
     catch (e) { $('ribOutputInfo').textContent = e.message; $('ribDownloads').innerHTML = ''; }
   } catch (e) { showToast(e.message); }
@@ -321,7 +453,8 @@ function update() {
 
 function wire() {
   ids.forEach(id => $(id).addEventListener('input', update));
-  ['rootPadEnabled', 'autoSlitDensity', 'clampEnabled', 'locatorEnabled', 'jointManual'].forEach(id => $(id).addEventListener('change', update));
+  ['rootPadEnabled', 'autoSlitDensity', 'clampEnabled', 'locatorEnabled', 'jointManual', 'integratedRod'].forEach(id => $(id).addEventListener('change', update));
+  ['rodBladeCount', 'rodExtraMode'].forEach(id => $(id).addEventListener('change', update));
   ['slitPattern1', 'slitPattern2', 'rootSlitMode'].forEach(id => $(id).addEventListener('change', update));
   rootSlitIds.forEach(id => $(id).addEventListener('change', update));
   $('airfoilStation').addEventListener('change', () => { if (config) drawAll(config); });
@@ -376,6 +509,10 @@ function wire() {
         else $(id).value = data[id];
       }
       if (data.rootSlitMode === undefined) $('rootSlitMode').value = 'off';
+      $('integratedRod').checked = Boolean(data.integratedRod);
+      if (data.rodBladeCount !== undefined) $('rodBladeCount').value = String(data.rodBladeCount);
+      if (data.rodExtraMode === 'gap' || data.rodExtraMode === 'table') $('rodExtraMode').value = data.rodExtraMode;
+      else $('rodExtraMode').value = 'table';
       if (Array.isArray(data.stations) && data.stations.length >= 2) renderStationRows(data.stations);
       update();
       showToast('參數已載入。');

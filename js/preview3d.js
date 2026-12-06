@@ -63,23 +63,25 @@ function geometryFromMesh(mesh) {
   return geo;
 }
 
-export function updatePreview3d(c, meshes, mode = 'printed') {
+export function updatePreview3d(c, meshes, mode = 'printed', extras = null) {
   const box = document.getElementById('preview3dToggles');
   const note = document.getElementById('preview3dNote');
   const bladeMode = mode === 'blade';
+  const rodMode = mode === 'rod';
   const segs = c.printableSegments;
-  const toggleKey = `${mode}:${segs.length}`;
+  const extraKey = extras?.map(e => e.name).join(',') || '';
+  const toggleKey = extraKey ? `${mode}:${segs.length}:${extraKey}` : `${mode}:${segs.length}`;
   if (box.dataset.key !== toggleKey) {
     box.dataset.key = toggleKey;
     box.innerHTML = '';
     visible.clear();
-    const addToggle = (id, text) => {
-      visible.set(id, true);
+    const addToggle = (id, text, on = true) => {
+      visible.set(id, on);
       const label = document.createElement('label');
       label.className = 'toggle-chip';
       const input = document.createElement('input');
       input.type = 'checkbox';
-      input.checked = true;
+      input.checked = on;
       input.addEventListener('change', () => {
         visible.set(id, input.checked);
         const obj = scene.getObjectByName(id);
@@ -88,7 +90,9 @@ export function updatePreview3d(c, meshes, mode = 'printed') {
       label.append(input, document.createTextNode(text));
       box.append(label);
     };
-    if (bladeMode) segs.forEach((_, i) => addToggle(`blade:${i}`, `第 ${i + 1} 段葉片`));
+    if (rodMode) {
+      for (const extra of extras || []) addToggle(extra.name, extra.label, extra.visible !== false);
+    } else if (bladeMode) segs.forEach((_, i) => addToggle(`blade:${i}`, `第 ${i + 1} 段葉片`));
     else segs.forEach((_, i) => {
       addToggle(key(i, 'lower'), `第 ${i + 1} 段 下模凹面`);
       addToggle(key(i, 'upper'), `第 ${i + 1} 段 上模凸面`);
@@ -101,10 +105,13 @@ export function updatePreview3d(c, meshes, mode = 'printed') {
   const warnings = [];
   let min = new THREE.Vector3(Infinity, Infinity, Infinity);
   let max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
-  const place = (mesh, name, color, zLift) => {
+  const place = (mesh, name, color, zLift, opacity = 1) => {
     warnings.push(...(mesh.warnings || []));
     const geo = geometryFromMesh(mesh);
-    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({
+      color, roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide,
+      transparent: opacity < 1, opacity
+    });
     const obj = new THREE.Mesh(geo, mat);
     obj.name = name;
     obj.position.z = zLift;
@@ -117,7 +124,9 @@ export function updatePreview3d(c, meshes, mode = 'printed') {
     min.min(b.min);
     max.max(b.max);
   };
-  if (bladeMode) {
+  if (rodMode) {
+    for (const extra of extras || []) place(extra.mesh, extra.name, extra.color, 0, extra.opacity ?? 1);
+  } else if (bladeMode) {
     meshes.forEach((mesh, i) => place(mesh, `blade:${i}`, i % 2 ? 0xc4965a : 0x3f7d64, 0));
   } else {
     segs.forEach((seg, i) => {
@@ -147,7 +156,9 @@ export function updatePreview3d(c, meshes, mode = 'printed') {
   }
   const info = document.getElementById('preview3dInfo');
   if (info) {
-    if (bladeMode) {
+    if (rodMode) {
+      info.textContent = '現在畫的是一體連接棒和葉片根部（凹面貼在棒上），方向跟下載的 STL 一樣：棒後面貼著床、曲面朝上。葉片只畫到貼合段附近，方便看有沒有貼齊。';
+    } else if (bladeMode) {
       const bits = meshes.map((mesh, i) => `第 ${i + 1} 段高 ${mesh.height.toFixed(1)} mm`);
       info.textContent = `實體預覽與 blade-full STL 同一網格。${bits.join('，')}。葉片平放：長度沿 Y、前緣在 x 較小側、最低點貼齊 z=0，根部弦線與列印床平行。`;
     } else {
