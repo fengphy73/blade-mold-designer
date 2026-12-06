@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="輸入風機葉片尺寸，預覽 NACA 2412 上翼面配對壓模並匯出封閉的分段 STL。">
-  <title>風機葉片與壓模設計器 v1.3.0</title>
+  <title>風機葉片與壓模設計器 v1.4.0</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -17,7 +17,7 @@
         <h1>風機葉片與壓模設計器</h1>
         <p class="intro" id="intro">一組互補的上、下模夾住同一片巴沙木，壓出上翼面的弧度；模具只在超出列印長度時自動拆件。</p>
       </div>
-      <div class="tag">NACA 2412 · PLA+ 原型模具 · v1.3.0</div>
+      <div class="tag">NACA 2412 · PLA+ 原型模具 · v1.4.0</div>
     </header>
 
     <div class="layout">
@@ -165,7 +165,7 @@
 
         <section class="panel preview" id="preview3dPanel" aria-labelledby="preview3d-title">
           <div class="preview-head">
-            <div><h2 id="preview3d-title">3D 實體預覽</h2><p>與即將下載的 STL 同一份封閉網格。拖曳旋轉、滾輪縮放；可按零件開關。</p></div>
+            <div><h2 id="preview3d-title">3D 實體預覽</h2><p id="preview3dSubtitle">與即將下載的 STL 同一份封閉網格。拖曳旋轉、滾輪縮放；可按零件開關。</p></div>
           </div>
           <div id="preview3dToggles" class="toggle-row"></div>
           <div id="preview3dCanvas" class="preview3d-canvas"></div>
@@ -185,6 +185,21 @@
             </div>
             <div id="bladeJointNote" class="join-result" aria-live="polite"></div>
             <div class="part-list" id="bladePartList"></div>
+          </div>
+          <div id="integratedRodSection" class="rib-preview">
+            <h3 style="margin:0 0 6px">一體連接棒</h3>
+            <p class="rib-output-note">把連接棒和葉根轉接件做成同一個零件，貼合面跟著你現在的葉片曲面走（扭角改了，曲面就重算）。預設關閉；關閉時葉片 STL、模具 STL、雷切 SVG 都跟以前一樣。</p>
+            <label class="root-toggle"><input id="integratedRod" type="checkbox"><span>一起輸出一體連接棒（連接棒＋葉根轉接件，一體成形）</span></label>
+            <div id="integratedRodFields" hidden>
+              <div class="root-values" style="margin-top:8px">
+                <label><span class="field-title">葉片片數</span><select id="rodBladeCount"><option value="3">3 片</option><option value="4">4 片</option><option value="5" selected>5 片（3–5 片通用）</option><option value="6">6 片</option><option value="7">7 片</option></select><p class="field-help">3、4、5 片共用同一支棒。6 片、7 片各有一支，差在整片多斜角。</p></label>
+                <label class="wide"><span class="field-title">整片多斜角</span><select id="rodExtraMode"><option value="table" selected>預設表：3–5 片 0°、6 片 +2°、7 片 +4.3°</option><option value="gap">自動：相鄰葉根縫至少 2 mm</option></select><p class="field-help">葉片根部扭角或弦長若跟目前這組差很多，就算選預設表也會改用自動算法。</p></label>
+              </div>
+              <div id="integratedRodResult" class="join-result" aria-live="polite">打開之後會算出多斜角、外框尺寸，以及跟旁邊那支棒的距離。</div>
+              <p class="rib-output-note">內端對準現有輪轂：從 R12.8 到圓盤外緣 R30 維持寬 15、厚 10，M4 孔 Ø4.3（孔心距尖點 10.7）。尖頭沿用 7 片輪轂的角度，3 到 6 片的槽比較寬，同一支內端放得進去。離開圓盤後加粗到寬 21、厚 17。外端貼到 R72.7 的葉片凹面。橫條凹槽 6.4×3.2，槽底至少留 2.6 mm。</p>
+              <p class="rib-output-note">列印：PLA 實心、100% 填充、牆至少 4 層。棒後面（平的那面）貼床、曲面朝上，不用支撐。先試印，再拿去受力。</p>
+              <div class="rib-downloads" id="integratedRodDownloads"></div>
+            </div>
           </div>
           <div id="ribToolingOutput" class="rib-preview" hidden>
             <h3 style="margin:0 0 6px">雷切翼肋骨架模輸出</h3>

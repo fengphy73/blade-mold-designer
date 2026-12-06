@@ -160,6 +160,7 @@ export function validateConfig(input) {
     if (i > 0 && s.y <= c.stations[i - 1].y) throw new Error('站位距離要由根部往尖端遞增。');
   }
   c.printableSegments = printableSegments(c);
+  c.rodNotes = normalizeIntegratedRod(c);
   if (c.clampEnabled && c.printableSegments.some(s => s.end - s.start < 36)) {
     throw new Error('啟用 M3 夾模鎖耳時，每個列印段至少需要 36 mm 長。');
   }
@@ -211,11 +212,36 @@ export function normalizeRootSlit(c) {
   return notes;
 }
 
-/** 參數檔內容。模式關閉時不寫入葉根割線欄位，檔案與 v1.2.2 相同。 */
+export const ROD_KEYS = ['integratedRod', 'rodBladeCount', 'rodExtraMode'];
+
+/** 一體連接棒：預設關閉。片數只接受 3–7，多斜角只有「預設表」和「自動算縫」。 */
+export function normalizeIntegratedRod(c) {
+  const notes = [];
+  c.integratedRod = Boolean(c.integratedRod);
+  let n = Number(c.rodBladeCount);
+  if (!Number.isFinite(n)) {
+    if (c.rodBladeCount !== undefined && c.rodBladeCount !== '') notes.push('連接棒的葉片片數無法辨識，已改為 5 片。');
+    n = 5;
+  } else if (n < 3 || n > 7) {
+    const fixed = Math.min(7, Math.max(3, Math.round(n)));
+    notes.push(`連接棒的葉片片數請設定在 3–7，已改為 ${fixed} 片。`);
+    n = fixed;
+  } else n = Math.round(n);
+  c.rodBladeCount = n;
+  if (c.rodExtraMode !== 'gap' && c.rodExtraMode !== 'table') {
+    if (c.rodExtraMode !== undefined && c.rodExtraMode !== '') notes.push('多斜角算法無法辨識，已改回預設表。');
+    c.rodExtraMode = 'table';
+  }
+  return notes;
+}
+
+/** 參數檔內容。葉根割線或一體連接棒關閉時不寫入那些欄位，檔案與上一版相同。 */
 export function configFileText(config) {
   const out = { ...config };
   delete out.rootSlitNotes;
+  delete out.rodNotes;
   if (!out.rootSlitMode || out.rootSlitMode === 'off') for (const k of ROOT_SLIT_KEYS) delete out[k];
+  if (!out.integratedRod) for (const k of ROD_KEYS) delete out[k];
   return JSON.stringify({ ...out, profile: 'NACA 2412', purpose: '上翼面配對壓模（含可選葉根平面接合段）' }, null, 2);
 }
 
