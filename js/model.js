@@ -161,6 +161,7 @@ export function validateConfig(input) {
   }
   c.printableSegments = printableSegments(c);
   c.rodNotes = normalizeIntegratedRod(c);
+  c.hubNotes = normalizeHub(c);
   if (c.clampEnabled && c.printableSegments.some(s => s.end - s.start < 36)) {
     throw new Error('啟用 M3 夾模鎖耳時，每個列印段至少需要 36 mm 長。');
   }
@@ -214,6 +215,58 @@ export function normalizeRootSlit(c) {
 
 export const ROD_KEYS = ['integratedRod', 'rodBladeCount', 'rodExtraMode'];
 
+export const HUB_KEYS = ['hubOutput', 'hubExtension', 'hubHexSize', 'hubHexCompensation', 'hubFairing', 'hubFairingHeight', 'hubFairingWall', 'hubAdvanced', 'hubHexClearance', 'hubSlotClearance'];
+const HUB_DEFAULTS = {
+  hubExtension: 16,
+  hubHexSize: 6.34,
+  hubHexCompensation: 0,
+  hubFairingHeight: 36,
+  hubFairingWall: 2,
+  hubHexClearance: 0.15,
+  hubSlotClearance: 0.2
+};
+const HUB_LIMITS = {
+  hubExtension: [0, 40],
+  hubHexSize: [6, 7],
+  hubHexCompensation: [-0.2, 0.5],
+  hubFairingHeight: [25, 60],
+  hubFairingWall: [1.6, 3],
+  hubHexClearance: [0.05, 0.4],
+  hubSlotClearance: [0.1, 0.4]
+};
+const HUB_LABELS = {
+  hubExtension: '輪轂加長量',
+  hubHexSize: '六角棒對邊距',
+  hubHexCompensation: '孔尺寸補償',
+  hubFairingHeight: '整流罩高度',
+  hubFairingWall: '整流罩壁厚',
+  hubHexClearance: '六角疊層孔間隙',
+  hubSlotClearance: '定位片槽間隙'
+};
+
+/** 輪轂：預設關閉。舊參數檔沒有這些欄位時維持關閉，既有輸出不變。 */
+export function normalizeHub(c) {
+  const notes = [];
+  c.hubOutput = Boolean(c.hubOutput);
+  c.hubFairing = c.hubFairing === undefined ? true : Boolean(c.hubFairing);
+  c.hubAdvanced = Boolean(c.hubAdvanced);
+  for (const key of Object.keys(HUB_LIMITS)) {
+    const [lo, hi] = HUB_LIMITS[key];
+    let v = Number(c[key]);
+    if (!Number.isFinite(v)) {
+      if (c[key] !== undefined && c[key] !== '') notes.push(`${HUB_LABELS[key]}不是數字，已改回預設 ${HUB_DEFAULTS[key]}。`);
+      v = HUB_DEFAULTS[key];
+    } else if (v < lo || v > hi) {
+      const fixed = Math.min(hi, Math.max(lo, v));
+      notes.push(`${HUB_LABELS[key]}超出範圍（${lo}–${hi}），已自動修正為 ${fixed}。`);
+      v = fixed;
+    }
+    c[key] = v;
+  }
+  if (!c.integratedRod) c.hubOutput = false;
+  return notes;
+}
+
 /** 一體連接棒：預設關閉。片數只接受 3–7，多斜角只有「預設表」和「自動算縫」。 */
 export function normalizeIntegratedRod(c) {
   const notes = [];
@@ -240,8 +293,10 @@ export function configFileText(config) {
   const out = { ...config };
   delete out.rootSlitNotes;
   delete out.rodNotes;
+  delete out.hubNotes;
   if (!out.rootSlitMode || out.rootSlitMode === 'off') for (const k of ROOT_SLIT_KEYS) delete out[k];
   if (!out.integratedRod) for (const k of ROD_KEYS) delete out[k];
+  if (!out.hubOutput || !out.integratedRod) for (const k of HUB_KEYS) delete out[k];
   return JSON.stringify({ ...out, profile: 'NACA 2412', purpose: '上翼面配對壓模（含可選葉根平面接合段）' }, null, 2);
 }
 
