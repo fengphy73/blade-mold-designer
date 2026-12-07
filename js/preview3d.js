@@ -10,6 +10,7 @@ const COLORS = {
 let renderer, scene, camera, controls, wrap;
 let builtFor = null;
 const visible = new Map();
+const clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
 
 function key(i, kind) { return `${i}:${kind}`; }
 
@@ -63,14 +64,16 @@ function geometryFromMesh(mesh) {
   return geo;
 }
 
-export function updatePreview3d(c, meshes, mode = 'printed', extras = null) {
+export function updatePreview3d(c, meshes, mode = 'printed', extras = null, options = null) {
+  const opts = options || {};
+  const clip = Boolean(opts.clip);
   const box = document.getElementById('preview3dToggles');
   const note = document.getElementById('preview3dNote');
   const bladeMode = mode === 'blade';
-  const rodMode = mode === 'rod';
+  const rodMode = mode === 'rod' || mode === 'hub-print' || mode === 'hub-assembly';
   const segs = c.printableSegments;
   const extraKey = extras?.map(e => e.name).join(',') || '';
-  const toggleKey = extraKey ? `${mode}:${segs.length}:${extraKey}` : `${mode}:${segs.length}`;
+  const toggleKey = `${mode}:${clip ? 'cut' : 'whole'}:${segs.length}:${extraKey}`;
   if (box.dataset.key !== toggleKey) {
     box.dataset.key = toggleKey;
     box.innerHTML = '';
@@ -110,19 +113,23 @@ export function updatePreview3d(c, meshes, mode = 'printed', extras = null) {
     const geo = geometryFromMesh(mesh);
     const mat = new THREE.MeshStandardMaterial({
       color, roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide,
-      transparent: opacity < 1, opacity
+      transparent: opacity < 1, opacity,
+      clippingPlanes: clip ? [clipPlane] : null
     });
     const obj = new THREE.Mesh(geo, mat);
     obj.name = name;
     obj.position.z = zLift;
     obj.visible = visible.get(name) !== false;
     scene.add(obj);
-    geo.computeBoundingBox();
-    const b = geo.boundingBox.clone();
-    b.min.add(obj.position);
-    b.max.add(obj.position);
-    min.min(b.min);
-    max.max(b.max);
+    const skipFrame = clip && name.includes('rod');
+    if (!skipFrame) {
+      geo.computeBoundingBox();
+      const b = geo.boundingBox.clone();
+      b.min.add(obj.position);
+      b.max.add(obj.position);
+      min.min(b.min);
+      max.max(b.max);
+    }
   };
   if (rodMode) {
     for (const extra of extras || []) place(extra.mesh, extra.name, extra.color, 0, extra.opacity ?? 1);
@@ -142,10 +149,16 @@ export function updatePreview3d(c, meshes, mode = 'printed', extras = null) {
   camera.near = Math.max(0.5, size / 400);
   camera.far = size * 12;
   camera.updateProjectionMatrix();
+  if (renderer) renderer.localClippingEnabled = clip;
   const frameKey = toggleKey;
   if (!builtFor || builtFor !== frameKey) {
-    const dist = size * 1.45;
-    camera.position.copy(center).add(new THREE.Vector3(dist * 0.62, -dist * 0.78, dist * 0.38));
+    const dist = size * (clip ? 1.35 : 1.45);
+    if (clip) camera.up.set(0, 0, 1);
+    else camera.up.set(0, 1, 0);
+    const eye = clip
+      ? new THREE.Vector3(dist * 0.92, dist * 0.22, dist * 0.04)
+      : new THREE.Vector3(dist * 0.62, -dist * 0.78, dist * 0.38);
+    camera.position.copy(center).add(eye);
     controls.update();
     builtFor = frameKey;
   }
@@ -156,7 +169,9 @@ export function updatePreview3d(c, meshes, mode = 'printed', extras = null) {
   }
   const info = document.getElementById('preview3dInfo');
   if (info) {
-    if (rodMode) {
+    if (opts.info) {
+      info.textContent = opts.info;
+    } else if (rodMode) {
       info.textContent = '現在畫的是一體連接棒和葉片根部（凹面貼在棒上），方向跟下載的 STL 一樣：棒後面貼著床、曲面朝上。葉片只畫到貼合段附近，方便看有沒有貼齊。';
     } else if (bladeMode) {
       const bits = meshes.map((mesh, i) => `第 ${i + 1} 段高 ${mesh.height.toFixed(1)} mm`);

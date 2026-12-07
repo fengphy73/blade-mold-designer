@@ -9,6 +9,7 @@ import { configFileText } from '../js/model.js';
 import { RS, featureDistance, edgeDistance, featureCutLength, rootSlitWeights, rootSlitSwitchLines, outlinePolygon } from '../js/root-slits.js';
 import { paramSets, formLike, hashOutputs } from './output-hashes.mjs';
 import { buildRod, neighborGap } from '../js/integrated-rod.js';
+import { buildHubParts, hubWarnings, measureRodFit, overhangStats, acrossCorners } from '../js/hub.js';
 import { readFileSync } from 'fs';
 
 const config = validateConfig(defaultConfig());
@@ -530,6 +531,142 @@ for (const delta of [-10, 10]) {
 }
 rsCheck(Math.abs(volumes['-10:5'] - volumes['10:5']) > 500, 'changing root twist by 10° changes the rod, so the surface is not a fixed angle');
 console.log(`integrated-rod checks included in the ${rsTests} assertions above`);
+
+// ---------------------------------------------------------------------------
+// v1.5.0 輪轂。關閉時既有輸出必須跟沒有輪轂欄位時逐位元相同。
+// ---------------------------------------------------------------------------
+console.log('\n=== v1.5.0 hub ===');
+{
+  const plain = hashOutputs(hashMods, formLike(defaultConfig(), {}));
+  const hubOff = hashOutputs(hashMods, formLike(defaultConfig(), {}, {
+    hubOutput: false, hubExtension: 0, hubHexSize: 7, hubHexCompensation: 0.5,
+    hubFairing: false, hubFairingHeight: 25, hubFairingWall: 1.6,
+    hubAdvanced: true, hubHexClearance: 0.4, hubSlotClearance: 0.4
+  }));
+  const hubOn = hashOutputs(hashMods, formLike(defaultConfig(), {}, {
+    integratedRod: true, hubOutput: true, rodBladeCount: 7, rodExtraMode: 'gap',
+    hubExtension: 40, hubHexSize: 6.5, hubHexCompensation: 0.2,
+    hubFairing: true, hubFairingHeight: 40, hubFairingWall: 2.2
+  }), { skipConfig: true });
+  rsCheck(same(hubOff, plain), 'hub fields present but off: every existing output hash stays the same');
+  rsCheck(same(hubOn.svg, plain.svg) && same(hubOn.molds, plain.molds) && same(hubOn.blades, plain.blades), 'hub on: SVG, mold STL and blade STL hashes stay the same');
+  const savedOff = configFileText(validateConfig(defaultConfig()));
+  rsCheck(!savedOff.includes('hubOutput') && !savedOff.includes('hubExtension') && !savedOff.includes('hubHex'), 'hub off: parameter file does not mention hub fields');
+  const savedOn = configFileText(validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, rodBladeCount: 5, hubExtension: 16, hubHexSize: 6.34, hubHexCompensation: 0, hubFairing: true, hubFairingHeight: 36, hubFairingWall: 2 }));
+  rsCheck(savedOn.includes('"hubOutput": true') && savedOn.includes('"hubExtension": 16') && savedOn.includes('"hubHexSize": 6.34'), 'hub on: parameter file keeps the hub choice');
+  const legacy = validateConfig(defaultConfig());
+  rsCheck(legacy.hubOutput === false, 'old parameter set leaves hub output off');
+  const clamped = validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, hubExtension: 80, hubHexSize: 9, hubHexCompensation: -1, hubFairingHeight: 10, hubFairingWall: 9 });
+  rsCheck(clamped.hubExtension === 40 && clamped.hubHexSize === 7 && clamped.hubHexCompensation === -0.2 && clamped.hubFairingHeight === 25 && clamped.hubFairingWall === 3, 'hub numbers outside the range are clamped');
+  rsCheck(clamped.hubNotes.length > 0, 'clamped hub numbers produce a Chinese note');
+  const low = validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, hubExtension: 16, hubFairing: true, hubFairingHeight: 25, hubFairingWall: 2 });
+  rsCheck(hubWarnings(low).some((s) => s.includes('需要支撐')), 'fairing height 25 warns that supports are needed');
+  const tall = validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, hubExtension: 16, hubFairing: true, hubFairingHeight: 60, hubFairingWall: 2 });
+  rsCheck(!hubWarnings(tall).some((s) => s.includes('需要支撐')), 'fairing height 60 does not warn about supports');
+  rsCheck(Math.abs(acrossCorners(6.54) - 7.55) < 0.01, 'compensation 0.2 on a 6.34 flat makes the corner 7.55, same rule as the gear studio');
+}
+
+const spiderRef = { 3: 19167.4, 4: 16862.2, 5: 14556.9, 6: 12251.7, 7: 9946.5 };
+const discRef = { 3: 7694.3, 4: 7650.8, 5: 7607.2, 6: 7563.7, 7: 7520.2 };
+const spiderBox = { 3: [60, 58.99], 4: [57.99, 57.99], 5: [60, 58.99], 6: [60, 57.99], 7: [59.96, 58.99] };
+const hubConfig = (over = {}) => validateConfig({
+  ...defaultConfig(),
+  integratedRod: true,
+  hubOutput: true,
+  rodBladeCount: 5,
+  rodExtraMode: 'table',
+  hubExtension: 16,
+  hubHexSize: 6.34,
+  hubHexCompensation: 0,
+  hubFairing: true,
+  hubFairingHeight: 36,
+  hubFairingWall: 2,
+  hubAdvanced: false,
+  ...over
+});
+const rodsForHub = {};
+for (const n of [5, 6, 7]) rodsForHub[n] = await buildRod(hubConfig(), n, 'table');
+for (const n of [3, 4, 5, 6, 7]) {
+  const built = await buildHubParts(hubConfig({ rodBladeCount: n }));
+  const bodyA = meshAnalysis(built.body.mesh.positions, built.body.mesh.indices);
+  const spiderA = meshAnalysis(built.spider.mesh.positions, built.spider.mesh.indices);
+  const discA = meshAnalysis(built.disc.mesh.positions, built.disc.mesh.indices);
+  const fairA = meshAnalysis(built.fairing.mesh.positions, built.fairing.mesh.indices);
+  rsCheck(bodyA.watertight && spiderA.watertight && discA.watertight && fairA.watertight, `N=${n} hub parts are single closed solids`);
+  rsCheck(built.spec.total === 41 && Math.abs(built.body.bounds.extents[2] - 41) < 0.05, `N=${n} hub length 41`);
+  near(built.body.bounds.extents[0], 24, 0.05, `N=${n} hub width`);
+  near(built.body.volumeBeforePilot, 13627.8, 13627.8 * 0.001, `N=${n} hub volume before the front pilot, against v3c`);
+  near(built.body.bore.acrossFlats, 6.34, 0.01, `N=${n} shaft across flats`);
+  near(spiderA.volume, spiderRef[n], spiderRef[n] * 0.001, `N=${n} spider volume`);
+  near(discA.volume, discRef[n], discRef[n] * 0.001, `N=${n} disc volume`);
+  near(built.spider.bounds.extents[0], spiderBox[n][0], 0.08, `N=${n} spider width`);
+  near(built.spider.bounds.extents[1], spiderBox[n][1], 0.08, `N=${n} spider depth`);
+  near(built.spider.bounds.extents[2], 10, 0.02, `N=${n} spider thickness`);
+  near(built.disc.bounds.extents[0], 60, 0.05, `N=${n} disc diameter`);
+  near(built.disc.bounds.extents[2], 3, 0.02, `N=${n} disc thickness`);
+  near(built.disc.holeEdge, 4.35, 0.001, `N=${n} hole edge to rim`);
+  near(built.spider.slotGap, 0.2, 0.005, `N=${n} slot gap`);
+  rsCheck(built.spider.overlap < 0.05, `N=${n} slot does not overlap the rod outline`);
+  near(built.fairing.bounds.extents[0], 61, 0.05, `N=${n} fairing width`);
+  near(built.fairing.bounds.extents[2], 36, 0.05, `N=${n} fairing height`);
+  near(built.fairing.volume, 12864, 12864 * 0.002, `N=${n} fairing volume`);
+  rsCheck(built.fairing.leanOut <= 45 && built.fairing.leanIn <= 45, `N=${n} fairing lean ${built.fairing.leanOut.toFixed(1)}° stays within 45°`);
+  rsCheck(built.fairing.washer >= 0.49, `N=${n} fairing to washer ${built.fairing.washer.toFixed(3)}`);
+  rsCheck(built.fairing.nut >= 0.9, `N=${n} fairing to nut ${built.fairing.nut.toFixed(3)}`);
+  rsCheck(built.fairing.tail >= 1.7, `N=${n} fairing to screw tail ${built.fairing.tail.toFixed(3)}`);
+  rsCheck(built.fairing.hardwareOverlap < 0.05, `N=${n} fairing does not touch the hardware`);
+  const slopeBody = overhangStats(built.body.mesh).slopeFromVertical;
+  const slopeFair = overhangStats(built.fairing.mesh).slopeFromVertical;
+  rsCheck(slopeBody <= 45.6, `N=${n} hub print slope ${slopeBody.toFixed(2)}°`);
+  rsCheck(slopeFair <= 45.6, `N=${n} fairing print slope ${slopeFair.toFixed(2)}°`);
+  rsCheck(overhangStats(built.spider.mesh).slopeFromVertical === 0 && overhangStats(built.disc.mesh).slopeFromVertical === 0, `N=${n} flat parts have no slope`);
+  const rod = rodsForHub[n <= 5 ? 5 : n];
+  const fit = await measureRodFit(built.spec, built, { mesh: rod.assembly, xr: rod.info.xr, zr: rod.info.zr });
+  rsCheck(fit.fairingGap >= 2.5, `N=${n} fairing to rod ${fit.fairingGap.toFixed(2)} mm`);
+  rsCheck(fit.fairingOverlap < 0.05 && fit.overlap.spider < 0.05 && fit.overlap.body < 0.05 && Math.abs(fit.overlap.discRear) < 0.05 && Math.abs(fit.overlap.discFront) < 0.05, `N=${n} rod does not collide with hub parts`);
+  near(fit.slotGap, 0.2, 0.01, `N=${n} real rod to slot`);
+  console.log(JSON.stringify({
+    n,
+    hub: +built.body.volume.toFixed(1),
+    beforePilot: +built.body.volumeBeforePilot.toFixed(1),
+    spider: +spiderA.volume.toFixed(1),
+    disc: +discA.volume.toFixed(1),
+    fairing: +built.fairing.volume.toFixed(1),
+    lean: +built.fairing.leanOut.toFixed(2),
+    washer: +built.fairing.washer.toFixed(3),
+    nut: +built.fairing.nut.toFixed(3),
+    tail: +built.fairing.tail.toFixed(3),
+    rod: +fit.fairingGap.toFixed(3),
+    above: fit.fairingAbove == null ? null : +fit.fairingAbove.toFixed(3),
+    slot: +fit.slotGap.toFixed(4)
+  }));
+}
+{
+  const ignored = await buildHubParts(hubConfig({ hubAdvanced: false, hubSlotClearance: 0.4, hubHexClearance: 0.4 }));
+  near(ignored.spider.slotGap, 0.2, 0.005, 'advanced off keeps the slot gap at 0.2 even if the field says 0.4');
+  const opened = await buildHubParts(hubConfig({ hubAdvanced: true, hubSlotClearance: 0.3, hubHexClearance: 0.3 }));
+  near(opened.spider.slotGap, 0.3, 0.01, 'advanced on uses the typed slot gap');
+  for (const ext of [0, 16, 40]) {
+    const built = await buildHubParts(hubConfig({ hubExtension: ext, hubFairing: false }));
+    const analysis = meshAnalysis(built.body.mesh.positions, built.body.mesh.indices);
+    rsCheck(analysis.watertight, `extension ${ext} hub is closed`);
+    near(built.body.bounds.extents[2], 25 + ext, 0.05, `extension ${ext} total length`);
+    near(built.spec.pilot, Math.max(0, Math.min(10, ext - 6)), 0.001, `extension ${ext} pilot depth`);
+  }
+  for (const comp of [-0.2, 0.5]) {
+    const built = await buildHubParts(hubConfig({ hubHexCompensation: comp, hubFairing: false }));
+    near(built.body.bore.acrossFlats, 6.34 + comp, 0.01, `compensation ${comp} across flats`);
+  }
+  const short = await buildHubParts(hubConfig({ hubFairingHeight: 25 }));
+  rsCheck(short.warnings.some((s) => s.includes('需要支撐')) && short.fairing.leanOut > 45, 'height 25 cone is steeper than 45° and says so');
+  rsCheck(meshAnalysis(short.fairing.mesh.positions, short.fairing.mesh.indices).watertight, 'height 25 fairing is still closed');
+  const high = await buildHubParts(hubConfig({ hubFairingHeight: 60 }));
+  rsCheck(high.fairing.leanOut <= 45 && !high.warnings.some((s) => s.includes('需要支撐')), 'height 60 stays support-free');
+  rsCheck(meshAnalysis(high.fairing.mesh.positions, high.fairing.mesh.indices).watertight, 'height 60 fairing is closed');
+  const noFair = await buildHubParts(hubConfig({ hubFairing: false }));
+  rsCheck(noFair.fairing === null && meshAnalysis(noFair.body.mesh.positions, noFair.body.mesh.indices).watertight, 'fairing can be turned off');
+}
+console.log(`hub checks included in the ${rsTests} assertions above`);
 
 if (failed) {
   console.error('\nCHECK FAILED');
