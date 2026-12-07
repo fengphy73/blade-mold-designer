@@ -38,6 +38,8 @@ export const ROD = Object.freeze({
 });
 
 const DECIDED = { 3: 0, 4: 0, 5: 0, 6: 2, 7: 4.3 };
+/** 束帶槽：開在迎風側平面（螺帽壓的那面），不切鞍座、不經過孔、不經過最細的 R30.3。 */
+export const STRAP = Object.freeze({ radius: 58, width: 6, depth: 1.5 });
 const GROOVE_W = ROD.barGw + 2 * ROD.barClr;
 const GROOVE_D = ROD.barGt + ROD.barClr;
 
@@ -204,8 +206,12 @@ export function formulaExtra(c, N, gap = 2) {
   return 60;
 }
 
+function negatedTwistConfig(c) {
+  return { ...c, stations: c.stations.map((s) => ({ ...s, twist: -Number(s.twist) })) };
+}
+
 export function extraFor(c, N, mode = 'table') {
-  const count = Math.min(7, Math.max(3, Math.round(N)));
+  const count = Math.min(6, Math.max(3, Math.round(N)));
   if (mode === 'gap') return { extra: formulaExtra(c, count), source: '自動（相鄰葉根縫至少 2 mm）', count };
   const B = makeBlade(c, 0);
   const st = station(c, B.R0);
@@ -345,6 +351,23 @@ function boundsOf(positions) {
   return { minX, maxX, minY, maxY, minZ, maxZ };
 }
 
+function mirrorMeshZ(mesh, z0) {
+  const src = mesh.positions;
+  const positions = new Float32Array(src.length);
+  for (let i = 0; i < src.length; i += 3) {
+    positions[i] = src[i];
+    positions[i + 1] = src[i + 1];
+    positions[i + 2] = 2 * z0 - src[i + 2];
+  }
+  const indices = new Uint32Array(mesh.indices.length);
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    indices[i] = mesh.indices[i];
+    indices[i + 1] = mesh.indices[i + 2];
+    indices[i + 2] = mesh.indices[i + 1];
+  }
+  return { positions, indices };
+}
+
 function translateMesh(mesh, dx, dy, dz) {
   const src = mesh.positions;
   const positions = new Float32Array(src.length);
@@ -357,10 +380,19 @@ function translateMesh(mesh, dx, dy, dz) {
 }
 
 export function orientPrint(mesh) {
-  const b = boundsOf(mesh.positions);
+  // 組裝時平的那面在 +z（迎風）。列印把這面翻到床上，曲面朝上。
+  const flipped = mirrorMeshZ(mesh, 0);
+  const b = boundsOf(flipped.positions);
   const dx = -(b.minX + b.maxX) / 2;
   const dz = -b.minZ;
-  return { mesh: translateMesh(mesh, dx, 0, dz), dx, dz };
+  return { mesh: translateMesh(flipped, dx, 0, dz), dx, dz, flipped: true };
+}
+
+/** 預覽用的葉片網格，跟列印擺法的棒對齊（先沿方條中間面鏡射，再跟棒一起翻到床上）。 */
+export function alignBladeToPrintedRod(bladeMesh, zr, printShift) {
+  const assembled = mirrorMeshZ(bladeMesh, zr);
+  const flipped = mirrorMeshZ(assembled, 0);
+  return translateMesh(flipped, printShift.dx, 0, printShift.dz);
 }
 
 function manifoldMesh(man) {
@@ -503,20 +535,43 @@ function buildSections(B, xr, zr, gx) {
 /**
  * 做出一支連接棒。回傳組裝座標的網格（輪轂中心在原點）和躺著印的網格（棒後面貼在 z=0）。
  */
-export async function buildRod(c, N, mode = 'table') {
+function mirrorManifoldZ(api, man, z0) {
+  const mesh = manifoldMesh(man);
+  const mirrored = mirrorMeshZ(mesh, z0);
+  return new api.Manifold(new api.Mesh({
+    numProp: 3,
+    vertProperties: mirrored.positions,
+    triVerts: mirrored.indices
+  }));
+}
+
+export async function buildRod(c, N, mode = 'table', holeMode = 'm4') {
   const api = await initManifold();
   const chosen = extraFor(c, N, mode);
-  const B = makeBlade(c, chosen.extra);
+  // 扭角與多斜角取負後照原方式長棒，再沿方條中間面前後鏡射。弦線扭角不變，彎曲方向反過來，凹面改朝迎風。
+  const B = makeBlade(negatedTwistConfig(c), -chosen.extra);
   const xF = B.chord(B.R0) * c.twistAxis / 100 + ROD.shift;
   const gx = linspace(xF - ROD.win, xF + ROD.win, 41);
   const { h, rc } = solveH(B, xF, gx);
   const xr = rc[0], zr = rc[1];
   const plan = ensureCcw(rodPlanformLocal().map(([x, y]) => [xr + x, y]));
   let bar = api.Manifold.extrude([plan], ROD.barT).translate([0, 0, zr - ROD.barT / 2]);
-  const hole = api.Manifold.cylinder(ROD.barT + 2, ROD.m4r, ROD.m4r, 64).translate([xr, ROD.rHole, zr - ROD.barT / 2 - 1]);
-  const barHoled = bar.subtract(hole);
-  drop(bar, hole);
-  bar = barHoled;
+  const useM3 = holeMode === 'm3';
+  if (useM3) {
+    // 一體輪轂：2 個 Ø3.4。座標 (橫向, 半徑)，與棒外形同一套，棒沿 +Y 時橫向 −0.8 在 −X。
+    for (const [rad, lat] of [[17.6, -0.8], [24.2, 2.8]]) {
+      const hole = api.Manifold.cylinder(ROD.barT + 2, 1.7, 1.7, 64).translate([xr + lat, rad, zr - ROD.barT / 2 - 1]);
+      const next = bar.subtract(hole);
+      bar.delete();
+      hole.delete();
+      bar = next;
+    }
+  } else {
+    const hole = api.Manifold.cylinder(ROD.barT + 2, ROD.m4r, ROD.m4r, 64).translate([xr, ROD.rHole, zr - ROD.barT / 2 - 1]);
+    const barHoled = bar.subtract(hole);
+    drop(bar, hole);
+    bar = barHoled;
+  }
   const sec = buildSections(B, xr, zr, gx);
   const blk = loft(api, sec.block, sec.ysB);
   const saddle = loft(api, sec.saddle, sec.ysS);
@@ -539,10 +594,26 @@ export async function buildRod(c, N, mode = 'table') {
   const cut = part.subtract(groove);
   drop(part, groove);
   part = cut;
-  const assembly = manifoldMesh(part);
   const areas = {};
-  for (const R of [30.3, 33, 35, 40]) areas[R] = sectionArea(api, part, R);
+  for (const R of [30.3, 33, 35, 40, STRAP.radius]) areas[R] = sectionArea(api, part, R);
   const minShank = Math.min(areas[30.3], areas[33]);
+  const mirrored = mirrorManifoldZ(api, part, zr);
+  drop(part);
+  part = mirrored;
+  const strap = box(
+    api,
+    xr - ROD.wFull / 2 - 1,
+    STRAP.radius - STRAP.width / 2,
+    zr + ROD.barT / 2 - STRAP.depth,
+    xr + ROD.wFull / 2 + 1,
+    STRAP.radius + STRAP.width / 2,
+    zr + ROD.barT / 2 + 2
+  );
+  const strapped = part.subtract(strap);
+  drop(part, strap);
+  part = strapped;
+  const assembly = manifoldMesh(part);
+  areas[STRAP.radius] = sectionArea(api, part, STRAP.radius);
   drop(part);
   const printed = orientPrint(assembly);
   const b = boundsOf(printed.mesh.positions);
@@ -554,8 +625,8 @@ export async function buildRod(c, N, mode = 'table') {
     h: h,
     xr, zr, xF,
     chordAtRoot: B.chord(B.R0),
-    twistAtRoot: B.twist(B.R0),
-    twistAtEnd: B.twist(ROD.rEnd),
+    twistAtRoot: makeBlade(c, 0).twist(B.R0),
+    twistAtEnd: makeBlade(c, 0).twist(ROD.rEnd),
     fixedPointRatio: xF / B.chord(B.R0) * 100,
     length: ROD.rEnd - ROD.sIn,
     extents: [b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ],
@@ -564,7 +635,8 @@ export async function buildRod(c, N, mode = 'table') {
     areas,
     minShankArea: minShank,
     yMin: b.minY,
-    yMax: b.maxY
+    yMax: b.maxY,
+    holeMode: useM3 ? 'm3' : 'm4'
   };
   return { assembly, printed: printed.mesh, printShift: { dx: printed.dx, dz: printed.dz }, info };
 }
@@ -621,23 +693,131 @@ export function previewBladeMesh(c, extra, y0, y1, step = 2) {
   return { positions, indices: Uint32Array.from(indices) };
 }
 
-export function fileNameForCount(count) {
-  if (count <= 5) return 'integrated-rod-3to5.stl';
-  if (count === 6) return 'integrated-rod-6.stl';
-  return 'integrated-rod-7.stl';
+/**
+ * 凹面朝向與離前板的距離。
+ * 凹面法線的軸向分量：正值表示凹面朝迎風（+z，整流罩那側）。
+ * 前板假設在輪轂後端面（z=0）：左右 ±50 mm、往下 70 mm、往上 15 mm。
+ * 保守取葉片木片背面（凹面再往背風側一個木片厚）在這塊前板範圍裡的最小 z。
+ */
+/** 一支棒的網格到隔壁葉片貼合面的最近距離（mm）。棒與葉片都放在座面上，第 0 支不轉。 */
+export function rodToNeighborBlade(c, count, rod) {
+  const chosen = extraFor(c, count, c.rodExtraMode || 'table');
+  const B = makeBlade(negatedTwistConfig(c), -chosen.extra);
+  const xr = rod.xr;
+  const zr = rod.zr;
+  const src = rod.mesh.positions;
+  const rodPts = [];
+  for (let i = 0; i < src.length; i += 9) {
+    rodPts.push([src[i] - xr, src[i + 1], src[i + 2] - (zr - ROD.barT / 2)]);
+  }
+  const blade = [];
+  for (let R = B.R0; R <= Math.min(ROD.rEnd, B.tip); R += 3) {
+    const ch = B.chord(R);
+    for (let i = 0; i <= 12; i++) {
+      const p = B.bottom(R, ch * i / 12, 0);
+      blade.push([p[0] - xr, R, (2 * zr - p[1]) - (zr - ROD.barT / 2), R]);
+    }
+  }
+  const ang = 2 * Math.PI / count;
+  const co = Math.cos(ang);
+  const si = Math.sin(ang);
+  let best = Infinity;
+  for (const p of blade) {
+    const x = co * p[0] - si * p[1];
+    const y = si * p[0] + co * p[1];
+    for (const q of rodPts) {
+      const d = (x - q[0]) ** 2 + (y - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+      if (d < best) best = d;
+    }
+  }
+  return Math.sqrt(best);
 }
 
-export function stlTitleForCount(count) {
-  if (count <= 5) return 'integrated-rod-3to5';
-  if (count === 6) return 'integrated-rod-6';
-  return 'integrated-rod-7';
+export function windClearance(c, extension, count) {
+  const chosen = extraFor(c, count, c.rodExtraMode || 'table');
+  const B = makeBlade(negatedTwistConfig(c), -chosen.extra);
+  const raw = makeBlade(c, chosen.extra);
+  const xF = B.chord(B.R0) * c.twistAxis / 100 + ROD.shift;
+  const gx = linspace(xF - ROD.win, xF + ROD.win, 21);
+  const solved = solveH(B, xF, gx);
+  const xr = solved.rc[0];
+  const zr = solved.rc[1];
+  const total = 25 + extension;
+  const placeZ = (z) => (2 * zr - z) - (zr - ROD.barT / 2) + (total - 13);
+  const placeX = (x) => x - xr;
+  const normals = {};
+  for (const R of [40, 225, 450]) {
+    const Rr = Math.min(R, raw.tip);
+    const x = raw.chord(Rr) * c.twistAxis / 100;
+    const n = B.normal(Rr, x);
+    normals[R] = n[1];
+  }
+  let faceAll = Infinity;
+  let woodAll = Infinity;
+  let facePlate = Infinity;
+  let woodPlate = Infinity;
+  const wood = Number(c.wood) || 0;
+  const rs = [];
+  for (let R = B.R0; R <= B.tip + 1e-6; R += 5) rs.push(Math.min(R, B.tip));
+  if (rs[rs.length - 1] !== B.tip) rs.push(B.tip);
+  for (const R of rs) {
+    const ch = B.chord(R);
+    for (let i = 0; i <= 16; i++) {
+      const x = ch * i / 16;
+      const p = B.bottom(R, x, 0);
+      const n = B.normal(R, x);
+      // 木片背面：從貼合面再沿離開棒的方向一個木片厚。鏡射前離開棒的方向是 +n。
+      const zBack = placeZ(p[1] + wood * n[1]);
+      const zFace = placeZ(p[1]);
+      const x0 = placeX(p[0]);
+      faceAll = Math.min(faceAll, zFace);
+      woodAll = Math.min(woodAll, zBack);
+      for (const ang of [0, 90, 180, 270]) {
+        const a = ang * Math.PI / 180;
+        const X = x0 * Math.cos(a) - R * Math.sin(a);
+        const Y = x0 * Math.sin(a) + R * Math.cos(a);
+        if (Math.abs(X) <= 50 && Y >= -70 && Y <= 15) {
+          facePlate = Math.min(facePlate, zFace);
+          woodPlate = Math.min(woodPlate, zBack);
+        }
+      }
+    }
+  }
+  let glue = 0;
+  const step = 1;
+  for (let R = B.R0; R < ROD.rEnd - 1e-6; R += step) {
+    const R2 = Math.min(ROD.rEnd, R + step);
+    const pts = gx.map((x) => B.bottom(R, x, 0));
+    let len = 0;
+    for (let k = 0; k < pts.length - 1; k++) len += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+    glue += len * (R2 - R);
+  }
+  return {
+    normals,
+    clearanceFace: faceAll,
+    clearanceWood: woodAll,
+    clearanceFacePlate: Number.isFinite(facePlate) ? facePlate : null,
+    clearanceWoodPlate: Number.isFinite(woodPlate) ? woodPlate : null,
+    glue,
+    zr,
+    xr
+  };
+}
+
+export function fileNameForCount(count, holeMode = 'm4') {
+  const stem = count <= 5 ? 'integrated-rod-3to5' : count === 6 ? 'integrated-rod-6' : 'integrated-rod-7';
+  return holeMode === 'm3' ? `${stem}-2xm3.stl` : `${stem}.stl`;
+}
+
+export function stlTitleForCount(count, holeMode = 'm4') {
+  return fileNameForCount(count, holeMode).replace(/\.stl$/, '');
 }
 
 function round1(v) { return Math.round(v * 10) / 10; }
 function round2(v) { return Math.round(v * 100) / 100; }
 function round0(v) { return Math.round(v); }
 
-export function reportFromBuilds(rows, gaps) {
+export function reportFromBuilds(rows, gaps, holeMode = 'm4') {
   const pack = (row) => ({
     適用片數: row.info.count <= 5 ? '3、4、5' : String(row.info.count),
     整片多斜角_度: row.info.extra,
@@ -657,9 +837,30 @@ export function reportFromBuilds(rows, gaps) {
     相鄰棒最近_mm: gaps[row.info.count <= 5 ? '3to5' : String(row.info.count)]
   });
   return {
-    說明: '一體連接棒（連接棒和葉根轉接件合成一個）。貼合曲面依目前葉片站位計算。躺著印：棒後面貼床、曲面朝上。',
-    列印建議: 'PLA 實心、100% 填充、牆至少 4 層、棒後面貼床、曲面朝上，不用支撐。先試印再拿去受力。',
-    輪轂介面: {
+    說明: '一體連接棒。凹面貼在棒的後側、朝向迎風。平的那面朝前。躺著印：平的那面貼床、曲面朝上。',
+    列印建議: 'PLA 實心、100% 填充、牆至少 4 層、平的那面貼床、曲面朝上，不用支撐。先試印再拿去受力。',
+    束帶槽: {
+      位置: `半徑 ${STRAP.radius} mm 的迎風側平面`,
+      寬_mm: STRAP.width,
+      深_mm: STRAP.depth,
+      說明: '避開鞍座、螺絲孔和 R30.3 最細截面。風把葉片往後拉時，束帶卡在這道槽裡。'
+    },
+    輪轂介面: holeMode === 'm3' ? {
+      內端半徑_mm: ROD.sIn,
+      外端半徑_mm: ROD.rEnd,
+      槽內棒寬厚_mm: [ROD.barW, ROD.barT],
+      離開圓盤後加粗到_mm: [ROD.wFull, ROD.tFull],
+      加粗範圍_mm: [ROD.rRamp0, ROD.rFull],
+      螺絲: '每片 2 顆 M3，配合一體輪轂',
+      孔徑_mm: 3.4,
+      孔位_半徑_橫向_mm: [[17.6, -0.8], [24.2, 2.8]],
+      孔心距_mm: 7.52,
+      圓盤外緣_mm: ROD.rDisc,
+      棒槽間隙_每邊_mm: 0.2,
+      內端尖頭: '沿用 7 片輪轂的尖頭角（約 51.4 度），外形與 1 孔版相同，只換孔',
+      橫條凹槽_mm: [GROOVE_W, GROOVE_D],
+      槽底留料至少_mm: ROD.minFloor
+    } : {
       內端半徑_mm: ROD.sIn,
       外端半徑_mm: ROD.rEnd,
       槽內棒寬厚_mm: [ROD.barW, ROD.barT],

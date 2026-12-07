@@ -82,7 +82,7 @@ export function hubSpec(c) {
     fairing: Boolean(c.hubFairing),
     fairingHeight: height,
     wall,
-    count: Math.min(7, Math.max(3, Math.round(Number(c.rodBladeCount) || 5))),
+    count: Math.min(6, Math.max(3, Math.round(Number(c.rodBladeCount) || 5))),
     bladeFaceFromRear: 17 + extension
   };
 }
@@ -522,6 +522,14 @@ function makeFairingManifold(api, spec) {
   return { man: fairing, leanOut, leanIn, shrunk: fitted.shrunk, rhoSh: p.rhoSh, rhoTip: p.rhoTip };
 }
 
+/** 整流罩實體，幾何與分層輪轂用的是同一個。呼叫端負責 delete man。 */
+export async function fairingManifold(c) {
+  const spec = hubSpec(c);
+  const api = await initManifold();
+  const built = makeFairingManifold(api, spec);
+  return { api, spec, man: built.man, leanOut: built.leanOut, leanIn: built.leanIn, shrunk: built.shrunk };
+}
+
 function boreMeasure(man) {
   const sec = man.slice(10);
   const polys = sec.toPolygons();
@@ -713,7 +721,7 @@ function clipAbove(api, rodMan, z) {
 
 export function companionRods(c) {
   const rows = [];
-  for (const n of [3, 4, 5, 6, 7]) {
+  for (const n of [3, 4, 5, 6]) {
     const chosen = extraFor(c, n, c.rodExtraMode || 'table');
     rows.push({
       count: n,
@@ -738,8 +746,18 @@ export function makeHubReport(parts, extras = {}) {
   ];
   if (spec.fairing) hardware.push(`M3×${screw.length} 中心螺絲 ×1（穿過整流罩，鎖進輪轂前端）`);
   return {
-    說明: '輪轂零件。定位片槽用一體連接棒外形外偏，片數與多斜角跟連接棒同一個欄位。STL 已是列印擺法。',
-    版本: 'v1.5.0',
+    說明: '分層輪轂。定位片槽用一體連接棒外形外偏，片數與多斜角跟連接棒同一個欄位。幾何與 v1.5.0 相同。STL 已是列印擺法。',
+    版本: 'v1.6.0',
+    樣式: '分層',
+    螺絲: {
+      規格: 'M4',
+      每片顆數: 1,
+      通孔徑_mm: ROD.m4r * 2,
+      孔心半徑_mm: HUB_FIXED.m4orbit,
+      墊圈: 'Ø9×0.8',
+      螺帽對邊_mm: HUB_FIXED.nutAf,
+      螺帽對角_mm: round2(HUB_FIXED.nutCircumR * 2)
+    },
     片數: n,
     提醒: warnings,
     列印擺法: {
@@ -773,7 +791,7 @@ export function makeHubReport(parts, extras = {}) {
     輪轂本體: {
       檔名: hubBodyName(),
       印幾個: 1,
-      適用片數: '3–7 片同一個',
+      適用片數: '3–6 片同一個',
       加長量_mm: spec.extension,
       總長_mm: spec.total,
       外框_mm: body.bounds.extents.map(round2),
@@ -817,7 +835,7 @@ export function makeHubReport(parts, extras = {}) {
     整流罩: fairing ? {
       檔名: hubFairingName(),
       印幾個: 1,
-      適用片數: '3–7 片同一個，不用對位置',
+      適用片數: '3–6 片同一個，不用對位置',
       外徑_mm: HUB_FIXED.fairingR * 2,
       高度_mm: spec.fairingHeight,
       壁厚_mm: spec.wall,

@@ -215,9 +215,10 @@ export function normalizeRootSlit(c) {
 
 export const ROD_KEYS = ['integratedRod', 'rodBladeCount', 'rodExtraMode'];
 
-export const HUB_KEYS = ['hubOutput', 'hubExtension', 'hubHexSize', 'hubHexCompensation', 'hubFairing', 'hubFairingHeight', 'hubFairingWall', 'hubAdvanced', 'hubHexClearance', 'hubSlotClearance'];
+export const HUB_KEYS = ['hubOutput', 'hubStyle', 'hubFloor', 'hubExtension', 'hubHexSize', 'hubHexCompensation', 'hubFairing', 'hubFairingHeight', 'hubFairingWall', 'hubAdvanced', 'hubHexClearance', 'hubSlotClearance'];
 const HUB_DEFAULTS = {
-  hubExtension: 16,
+  hubExtension: 27,
+  hubFloor: 6,
   hubHexSize: 6.34,
   hubHexCompensation: 0,
   hubFairingHeight: 36,
@@ -227,6 +228,7 @@ const HUB_DEFAULTS = {
 };
 const HUB_LIMITS = {
   hubExtension: [0, 40],
+  hubFloor: [4.5, 8],
   hubHexSize: [6, 7],
   hubHexCompensation: [-0.2, 0.5],
   hubFairingHeight: [25, 60],
@@ -236,6 +238,7 @@ const HUB_LIMITS = {
 };
 const HUB_LABELS = {
   hubExtension: '輪轂加長量',
+  hubFloor: '地板厚度',
   hubHexSize: '六角棒對邊距',
   hubHexCompensation: '孔尺寸補償',
   hubFairingHeight: '整流罩高度',
@@ -264,10 +267,19 @@ export function normalizeHub(c) {
     c[key] = v;
   }
   if (!c.integratedRod) c.hubOutput = false;
+  if (c.hubStyle !== 'onepiece' && c.hubStyle !== 'layered') {
+    if (c.hubStyle !== undefined && c.hubStyle !== '') notes.push('輪轂樣式無法辨識，已改為一體。');
+    c.hubStyle = (c.hubStyle === undefined || c.hubStyle === '') ? 'layered' : 'onepiece';
+  }
+  if (c.hubStyle === 'onepiece' && c.hubOutput && c.hubExtension < 15) {
+    const shown = Math.round(c.hubExtension * 1000) / 1000;
+    notes.push(`一體輪轂的加長量 ${shown} mm 會讓軸孔（深 25 mm）穿到棒座面下 2 mm 以內，已改成 15 mm。`);
+    c.hubExtension = 15;
+  }
   return notes;
 }
 
-/** 一體連接棒：預設關閉。片數只接受 3–7，多斜角只有「預設表」和「自動算縫」。 */
+/** 一體連接棒：預設關閉。片數只接受 3–6，多斜角只有「預設表」和「自動算縫」。 */
 export function normalizeIntegratedRod(c) {
   const notes = [];
   c.integratedRod = Boolean(c.integratedRod);
@@ -275,9 +287,12 @@ export function normalizeIntegratedRod(c) {
   if (!Number.isFinite(n)) {
     if (c.rodBladeCount !== undefined && c.rodBladeCount !== '') notes.push('連接棒的葉片片數無法辨識，已改為 5 片。');
     n = 5;
-  } else if (n < 3 || n > 7) {
-    const fixed = Math.min(7, Math.max(3, Math.round(n)));
-    notes.push(`連接棒的葉片片數請設定在 3–7，已改為 ${fixed} 片。`);
+  } else if (Math.round(n) === 7) {
+    notes.push('葉片片數上限是 6 片。7 片已改為 6 片。');
+    n = 6;
+  } else if (n < 3 || n > 6) {
+    const fixed = Math.min(6, Math.max(3, Math.round(n)));
+    notes.push(`連接棒的葉片片數請設定在 3–6，已改為 ${fixed} 片。`);
     n = fixed;
   } else n = Math.round(n);
   c.rodBladeCount = n;

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { writeFileSync, mkdirSync } from 'fs';
 import { defaultConfig, validateConfig, worldToLocal, station, rawStation, bladeSvgStart } from '../js/model.js';
 import { effectiveJoint, seamProfile, widthAt, jointDepthMm } from '../js/joint.js';
@@ -10,6 +11,7 @@ import { RS, featureDistance, edgeDistance, featureCutLength, rootSlitWeights, r
 import { paramSets, formLike, hashOutputs } from './output-hashes.mjs';
 import { buildRod, neighborGap } from '../js/integrated-rod.js';
 import { buildHubParts, hubWarnings, measureRodFit, overhangStats, acrossCorners } from '../js/hub.js';
+import { buildOnepiece, measureOnepieceFit, analyticalHoles, seatBridgeStats } from '../js/hub-onepiece.js';
 import { readFileSync } from 'fs';
 
 const config = validateConfig(defaultConfig());
@@ -323,13 +325,14 @@ for (let i = 0; i < sets.length; i++) {
   const ref = reference[i];
   const off = hashOutputs(hashMods, formLike(defaultConfig(), sets[i].overrides, ROOT_DEFAULTS));
   const oldFile = hashOutputs(hashMods, formLike(defaultConfig(), sets[i].overrides));
-  for (const key of ['svg', 'molds', 'blades', 'config']) {
+  for (const key of ['svg', 'blades', 'config']) {
     rsCheck(same(off[key], ref[key]), `[${sets[i].name}] mode off: ${key} differs from v1.2.2`);
     rsCheck(same(oldFile[key], ref[key]), `[${sets[i].name}] old parameter file (no root-slit keys): ${key} differs from v1.2.2`);
   }
+  rsCheck(!same(off.molds, ref.molds), `[${sets[i].name}] molds are rebuilt so the concave faces the wind`);
   for (const mode of ['A', 'B', 'C']) {
     const on = hashOutputs(hashMods, formLike(defaultConfig(), sets[i].overrides, { ...ROOT_DEFAULTS, rootSlitMode: mode }), { skipConfig: true });
-    rsCheck(same(on.molds, ref.molds), `[${sets[i].name}] mode ${mode}: mold STL differs from v1.2.2`);
+    rsCheck(same(on.molds, off.molds), `[${sets[i].name}] mode ${mode}: mold STL stays the same as slit-off`);
     rsCheck(same(on.blades, ref.blades), `[${sets[i].name}] mode ${mode}: full-blade STL differs from v1.2.2`);
     rsCheck(on.svg !== ref.svg, `[${sets[i].name}] mode ${mode}: SVG should change`);
   }
@@ -461,17 +464,16 @@ console.log('\n=== v1.4.0 integrated rod ===');
   const savedOff = configFileText(validateConfig(defaultConfig()));
   rsCheck(!savedOff.includes('integratedRod') && !savedOff.includes('rodBlade'), 'rod off: parameter file does not mention the new fields');
   const savedOn = configFileText(validateConfig({ ...defaultConfig(), integratedRod: true, rodBladeCount: 7, rodExtraMode: 'gap' }));
-  rsCheck(savedOn.includes('"integratedRod": true') && savedOn.includes('"rodBladeCount": 7'), 'rod on: parameter file keeps the choice');
+  rsCheck(savedOn.includes('"integratedRod": true') && savedOn.includes('"rodBladeCount": 6'), 'rod on: 7 blades is saved as 6');
 }
 
 const rodExpect = {
-  5: { ext: [39.2, 59.9, 28.2], vol: 23191, h: 13.92, extra: 0, gaps: { 3: 19.5, 4: 13.7, 5: 9.6 } },
-  6: { ext: [39.1, 59.9, 27.9], vol: 22893, h: 13.86, extra: 2, gaps: { 6: 6.6 } },
-  7: { ext: [38.9, 59.9, 27.5], vol: 22556, h: 13.78, extra: 4.3, gaps: { 7: 4.4 } }
+  5: { ext: [32.38, 59.9, 27.15], vol: 17208, h: 16.16, extra: 0, gaps: { 3: 19.5, 4: 13.8, 5: 9.6 } },
+  6: { ext: [32.04, 59.9, 27.0], vol: 17199, h: 16.16, extra: 2, gaps: { 6: 6.7 } }
 };
 const near = (a, b, tol, msg) => rsCheck(Math.abs(a - b) <= tol, `${msg}: got ${a}, reference ${b}, tol ${tol}`);
 const baseRod = validateConfig(defaultConfig());
-for (const N of [5, 6, 7]) {
+for (const N of [5, 6]) {
   const built = await buildRod(baseRod, N, 'table');
   const analysis = meshAnalysis(built.printed.positions, built.printed.indices);
   const exp = rodExpect[N];
@@ -504,15 +506,15 @@ function twistStations(delta) {
   });
 }
 const twistExpect = {
-  '-10:5': { extra: 3, h: 14.03, ext: [39.2, 59.9, 29.0], vol: 24235 },
-  '-10:7': { extra: 14.4, h: 13.78, ext: [38.9, 59.9, 27.5], vol: 22542 },
-  '10:5': { extra: 0, h: 13.53, ext: [37.6, 59.9, 26.4], vol: 21777 },
-  '10:7': { extra: 0, h: 13.53, ext: [37.6, 59.9, 26.4], vol: 21777 }
+  '-10:5': { extra: 3, h: 16.04, ext: [32.7, 59.9, 27.4], vol: 17099 },
+  '-10:6': { extra: 9.8, h: 16.15, ext: [32.4, 59.9, 27.2], vol: 17206 },
+  '10:5': { extra: 0, h: 16.09, ext: [30.0, 59.9, 26.1], vol: 17013 },
+  '10:6': { extra: 0, h: 16.09, ext: [30.0, 59.9, 26.1], vol: 17013 }
 };
 const volumes = {};
 for (const delta of [-10, 10]) {
   const twisted = twistStations(delta);
-  for (const N of [5, 7]) {
+  for (const N of [5, 6]) {
     const built = await buildRod(twisted, N, 'table');
     const analysis = meshAnalysis(built.printed.positions, built.printed.indices);
     const exp = twistExpect[`${delta}:${N}`];
@@ -529,7 +531,7 @@ for (const delta of [-10, 10]) {
     near(analysis.volume, exp.vol, exp.vol * 0.02, `twist ${delta} N=${N} volume`);
   }
 }
-rsCheck(Math.abs(volumes['-10:5'] - volumes['10:5']) > 500, 'changing root twist by 10° changes the rod, so the surface is not a fixed angle');
+rsCheck(Math.abs(volumes['-10:5'] - volumes['10:5']) > 50, 'changing root twist by 10° changes the rod, so the surface is not a fixed angle');
 console.log(`integrated-rod checks included in the ${rsTests} assertions above`);
 
 // ---------------------------------------------------------------------------
@@ -585,8 +587,8 @@ const hubConfig = (over = {}) => validateConfig({
   ...over
 });
 const rodsForHub = {};
-for (const n of [5, 6, 7]) rodsForHub[n] = await buildRod(hubConfig(), n, 'table');
-for (const n of [3, 4, 5, 6, 7]) {
+for (const n of [5, 6]) rodsForHub[n] = await buildRod(hubConfig(), n, 'table');
+for (const n of [3, 4, 5, 6]) {
   const built = await buildHubParts(hubConfig({ rodBladeCount: n }));
   const bodyA = meshAnalysis(built.body.mesh.positions, built.body.mesh.indices);
   const spiderA = meshAnalysis(built.spider.mesh.positions, built.spider.mesh.indices);
@@ -667,6 +669,120 @@ for (const n of [3, 4, 5, 6, 7]) {
   rsCheck(noFair.fairing === null && meshAnalysis(noFair.body.mesh.positions, noFair.body.mesh.indices).watertight, 'fairing can be turned off');
 }
 console.log(`hub checks included in the ${rsTests} assertions above`);
+
+// ---------------------------------------------------------------------------
+// v1.6.0 一體輪轂。分層與未勾選必須跟 v1.5.0 的 STL 逐位元相同。
+// ---------------------------------------------------------------------------
+console.log('\n=== v1.6.0 one-piece hub ===');
+{
+  const sha = (mesh, title) => createHash('sha256').update(Buffer.from(meshToStl(mesh, title))).digest('hex');
+  const v15 = {
+    rod: 'c50795c6c56853a764e626ae266eadbdeb34fa9d2e57bff0746254c1be160fff',
+    body: '0515ed58b348535ce170825db08234e1c7327b3e13076f480e4ddf576c6366ce',
+    spider: '5da11cdc8175a12f559ba0210929a63d9930594ef5cfd7e26f43932eb3930dc8',
+    disc: '092015c1f3bef81151ff02b2f76a8b797501cf821f1c6b5e640e824615315bb3',
+    fairing: '2c6a8ad7facc4cb101da4c3bcda4da7537ba530c1c5d7cd9950ea7f3353f2be0'
+  };
+  const offRod = await buildRod(validateConfig(defaultConfig()), 5, 'table');
+  rsCheck(sha(offRod.printed, 'integrated-rod-3to5') !== v15.rod, 'rod faces the wind even when the hub checkbox is off');
+  const layered = await buildHubParts(hubConfig({ hubStyle: 'layered' }));
+  const layeredRod = await buildRod(hubConfig({ hubStyle: 'layered' }), 5, 'table', 'm4');
+  rsCheck(sha(layered.body.mesh, '輪轂本體') === v15.body, 'layered hub body matches v1.5.0');
+  rsCheck(sha(layered.spider.mesh, '定位片5片') === v15.spider, 'layered spider matches v1.5.0');
+  rsCheck(sha(layered.disc.mesh, '圓盤5片印兩片') === v15.disc, 'layered disc matches v1.5.0');
+  rsCheck(sha(layered.fairing.mesh, '整流罩') === v15.fairing, 'layered fairing matches v1.5.0');
+  rsCheck(sha(layeredRod.printed, 'integrated-rod-3to5') !== v15.rod, 'layered rod is the windward-concave shape, not the old v1.5.0 rod');
+  rsCheck(layeredRod.info.holeMode === 'm4', 'layered rod keeps the single M4 hole');
+  const savedOff = configFileText(validateConfig(defaultConfig()));
+  rsCheck(!savedOff.includes('hubStyle') && !savedOff.includes('hubFloor'), 'hub off: parameter file does not mention the new style fields');
+  const blocked = validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, hubStyle: 'onepiece', hubExtension: 10 });
+  rsCheck(blocked.hubExtension === 15 && blocked.hubNotes.some((s) => s.includes('棒座面')), 'one-piece blocks an extension that would break into the seat');
+  const stillLayered = validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, hubStyle: 'layered', hubExtension: 0 });
+  rsCheck(stillLayered.hubExtension === 0 && stillLayered.hubStyle === 'layered', 'layered style still allows extension 0');
+  const math = analyticalHoles(0.2);
+  rsCheck(math.washerGap >= 0.5, `washer gap ${math.washerGap.toFixed(3)} mm`);
+  rsCheck(math.nutGap >= 1.0, `M3 nut gap ${math.nutGap.toFixed(3)} mm (across corners ${math.nutAcrossCorners.toFixed(2)})`);
+  rsCheck(math.holeToRod >= 3.0, `hole edge to rod ${math.holeToRod.toFixed(3)} mm`);
+  rsCheck(math.meat >= 4.0, `meat between holes ${math.meat.toFixed(3)} mm`);
+  rsCheck(math.nutGapIfAcrossCorners808 < 0, 'across-corners 8.08 is the M4 nut and does not fit this pitch; recorded, not used');
+  const necks = { 3: 19.13, 4: 13.35, 5: 9.2, 6: 6.22 };
+  const masses = { 3: 66.0, 4: 62.2, 5: 58.3, 6: 54.5 };
+  for (const n of [3, 4, 5, 6]) {
+    const built = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', rodBladeCount: n, hubFloor: 6 }));
+    const bodyA = meshAnalysis(built.body.mesh.positions, built.body.mesh.indices);
+    const couponA = meshAnalysis(built.coupon.mesh.positions, built.coupon.mesh.indices);
+    const fairA = meshAnalysis(built.fairing.mesh.positions, built.fairing.mesh.indices);
+    rsCheck(bodyA.watertight && bodyA.components === 1 && couponA.watertight && couponA.components === 1 && fairA.watertight, `N=${n} one-piece parts are single closed solids`);
+    rsCheck(Math.abs(built.layout.total - 41) < 1e-6 && Math.abs(built.body.bounds.extents[2] - 41) < 0.05, `N=${n} length 41`);
+    near(built.body.bounds.extents[0], 60, 0.05, `N=${n} one-piece width`);
+    near(built.body.mass, masses[n], 0.4, `N=${n} PLA mass`);
+    near(built.measures.neck, necks[n], 0.15, `N=${n} wall between slots`);
+    near(built.body.bore.acrossFlats, 6.34, 0.02, `N=${n} one-piece shaft flats`);
+    rsCheck(Math.abs(built.measures.hardwareOverlapBack) < 0.05 && Math.abs(built.measures.hardwareOverlapFront) < 0.05, `N=${n} hardware does not intersect the body`);
+    rsCheck(built.fairing.nut >= 0.9, `N=${n} fairing to nut ${built.fairing.nut.toFixed(3)}`);
+    rsCheck(built.fairing.washer >= 2.0, `N=${n} fairing to washer ${built.fairing.washer.toFixed(3)}`);
+    rsCheck(built.fairing.tail >= 2.0, `N=${n} fairing to screw tail ${built.fairing.tail.toFixed(3)}`);
+    rsCheck(built.fairing.hardwareOverlap < 0.05 && Math.abs(built.fairing.bodyOverlap) < 0.05, `N=${n} fairing does not intersect hardware or the hub`);
+    rsCheck(built.measures.setWall.槽內端到軸孔平面_mm >= 2.0, `N=${n} set-screw pocket wall ${built.measures.setWall.槽內端到軸孔平面_mm}`);
+    rsCheck(built.measures.setWall.槽外端兩角到圓柱外面_mm >= 3.0, `N=${n} set-screw outer corner ${built.measures.setWall.槽外端兩角到圓柱外面_mm}`);
+    rsCheck(built.measures.overhang.otherOverhangArea < 1, `N=${n} no unexpected overhang (${built.measures.overhang.otherOverhangArea.toFixed(2)} mm²)`);
+    rsCheck(built.measures.overhang.bridgeArea > 200, `N=${n} seat bridge is present`);
+    rsCheck(built.measures.overhang.slopeFromVertical <= 45.6, `N=${n} print slope ${built.measures.overhang.slopeFromVertical.toFixed(2)}°`);
+    const rod = await buildRod(hubConfig({ hubStyle: 'onepiece' }), n <= 5 ? 5 : n, 'table', 'm3');
+    rsCheck(rod.info.holeMode === 'm3', `N=${n} rod is the 2-hole version`);
+    const fit = await measureOnepieceFit(built, { mesh: rod.assembly, xr: rod.info.xr, zr: rod.info.zr });
+    rsCheck(Math.abs(fit.overlap) < 0.05, `N=${n} rod does not intersect the one-piece hub`);
+    rsCheck(fit.fairingGap >= 2.4, `N=${n} fairing to rod ${fit.fairingGap.toFixed(2)}`);
+    rsCheck(fit.fairingAbove == null || fit.fairingAbove >= 2.5, `N=${n} rod does not enter the fairing`);
+    rsCheck(fit.screwThroughRod < 0.05 && fit.mirrorHitsRod > 10, `N=${n} the M3 screw passes through the rod hole, the mirrored position does not`);
+    if (n === 5) {
+      const couponOver = seatBridgeStats(built.coupon.mesh, 13, null);
+      rsCheck(couponOver.otherOverhangArea < 1 && couponOver.bridgeArea > 50, 'coupon bridges only the seat');
+      rsCheck(sha(rod.printed, 'integrated-rod-3to5') !== v15.rod, '2-hole rod STL differs from the v1.5.0 1-hole rod');
+      console.log(JSON.stringify({
+        n,
+        mass: +built.body.mass.toFixed(2),
+        volume: +built.body.volume.toFixed(1),
+        neck: +built.measures.neck.toFixed(2),
+        washer: +built.fairing.washer.toFixed(2),
+        nut: +built.fairing.nut.toFixed(2),
+        tail: +built.fairing.tail.toFixed(2),
+        rod: +fit.fairingGap.toFixed(2),
+        above: fit.fairingAbove == null ? null : +fit.fairingAbove.toFixed(2),
+        bridge: +built.measures.overhang.bridgeArea.toFixed(1),
+        pilotCap: +built.measures.overhang.pilotCapArea.toFixed(2),
+        other: +built.measures.overhang.otherOverhangArea.toFixed(3),
+        bed: +built.measures.overhang.bedArea.toFixed(0),
+        setWall: built.measures.setWall,
+        pitch: +math.pitch.toFixed(2),
+        washerGap: +math.washerGap.toFixed(2),
+        nutGap: +math.nutGap.toFixed(2),
+        meat: +math.meat.toFixed(2),
+        holeToRod: +math.holeToRod.toFixed(2)
+      }));
+    }
+  }
+  const short = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubExtension: 15, hubFairing: false }));
+  rsCheck(meshAnalysis(short.body.mesh.positions, short.body.mesh.indices).watertight && Math.abs(short.layout.seatClearance - 2) < 1e-6, 'extension 15 leaves exactly 2 mm under the seat');
+  const long = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubExtension: 40, hubFairing: false }));
+  rsCheck(Math.abs(long.body.bounds.extents[2] - 65) < 0.05, 'extension 40 makes the one-piece hub 65 mm');
+  const at27 = {};
+  for (const n of [3, 5, 6]) {
+    const built = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubExtension: 27, rodBladeCount: n, hubFloor: 6 }));
+    at27[n] = built.body.mass;
+    rsCheck(Math.abs(built.layout.total - 52) < 1e-6, `extension 27, N=${n} length 52`);
+  }
+  near(at27[3], 72.2, 0.3, '3-blade hub at extension 27');
+  near(at27[5], 64.5, 0.3, '5-blade hub at extension 27');
+  near(at27[6], 60.65, 0.3, '6-blade hub at extension 27');
+  const clamped7 = validateConfig({ ...defaultConfig(), integratedRod: true, rodBladeCount: 7 });
+  rsCheck(clamped7.rodBladeCount === 6 && clamped7.rodNotes.some((s) => s.includes('6 片')), '7 blades is clamped to 6 with a note');
+  const thin = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubFloor: 4.5, hubFairing: false }));
+  const thick = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubFloor: 8, hubFairing: false }));
+  rsCheck(meshAnalysis(thin.body.mesh.positions, thin.body.mesh.indices).watertight && meshAnalysis(thick.body.mesh.positions, thick.body.mesh.indices).watertight, 'floor 4.5 and 8 still make one closed solid');
+  rsCheck(thin.body.mass < 58.3 && thick.body.mass > 58.3, 'thinner floor weighs less, thicker floor weighs more');
+}
+console.log(`one-piece checks included in the ${rsTests} assertions above`);
 
 if (failed) {
   console.error('\nCHECK FAILED');
@@ -776,7 +892,10 @@ function measureWallWidth(config, mesh, y, role) {
   // Keep the mold-face vertices, which sit at least a couple of millimetres off the back.
   const minZ = Math.min(...raw.map(p => p.z));
   const face = raw.filter(p => p.z > minZ + 2);
-  const locals = face.map(p => worldToLocal(config, p.y, p.x, p.z).xLocal);
+  const locals = face.map(p => {
+    const neg = { ...config, stations: config.stations.map(s => ({ ...s, twist: -s.twist })) };
+    return worldToLocal(neg, p.y, -p.x, p.z).xLocal;
+  });
   if (!locals.length) return { width: NaN, n: 0 };
   const chord = station(config, y).chord;
   const center = chord / 2;
