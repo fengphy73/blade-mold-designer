@@ -398,6 +398,17 @@ export function seatBridgeStats(mesh, seatZ, pilotZ = null) {
   return { slopeFromVertical: slope, bridgeArea: bridge, pilotCapArea: pilot, otherOverhangArea: other, bedArea: bed };
 }
 
+function rimChamfer(api, zFront, radius, size) {
+  const tri = csOf(api, [
+    [radius - size, zFront + 1],
+    [radius + 1, zFront + 1],
+    [radius + 1, zFront - size]
+  ]);
+  const ring = tri.revolve(96, 360);
+  tri.delete();
+  return ring;
+}
+
 function makeCoupon(api, layout, clearance) {
   const trash = [];
   const slot0 = slotCrossSection(api, clearance);
@@ -424,6 +435,11 @@ function makeCoupon(api, layout, clearance) {
     hole.delete();
     body = next;
   }
+  const chamfer = rimChamfer(api, layout.floor + layout.wallH, HUB_FIXED.discR, 1);
+  const chamfered = body.subtract(chamfer);
+  body.delete();
+  chamfer.delete();
+  body = chamfered;
   assertOneSolid(body, '單槽座面試片');
   const mesh = frontDown(meshFromMan(body), layout.floor + layout.wallH);
   const volume = body.volume();
@@ -479,6 +495,11 @@ function buildBody(api, spec, layout) {
   joined = body.subtract(screw);
   body.delete();
   screw.delete();
+  body = joined;
+  const chamfer = rimChamfer(api, layout.total, HUB_FIXED.discR, 1);
+  joined = body.subtract(chamfer);
+  body.delete();
+  chamfer.delete();
   body = joined;
   assertOneSolid(body, '一體輪轂');
   const neck = neckWidth(api, slot, spec.count);
@@ -633,7 +654,7 @@ export async function measureOnepieceFit(parts, rod) {
 
 export function companionOnepieceRods(c) {
   const rows = [];
-  for (const n of [3, 4, 5, 6, 7]) {
+  for (const n of [3, 4, 5, 6]) {
     const chosen = extraFor(c, n, c.rodExtraMode || 'table');
     rows.push({
       count: n,

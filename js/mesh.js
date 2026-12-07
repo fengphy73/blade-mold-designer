@@ -708,7 +708,25 @@ export function meshAnalysis(positions, indices) {
   };
 }
 
+/** 扭角取負做出壓模，再沿弦向左右鏡射。底座仍朝下。兩次翻面抵消後，轉向不變、翼型彎曲方向反過來。 */
+function chordMirror(mesh) {
+  const positions = new Float32Array(mesh.positions);
+  for (let i = 0; i < positions.length; i += 3) positions[i] = -positions[i];
+  const indices = new Uint32Array(mesh.indices);
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    indices[i] = mesh.indices[i];
+    indices[i + 1] = mesh.indices[i + 2];
+    indices[i + 2] = mesh.indices[i + 1];
+  }
+  let minZ = Infinity, maxZ = -Infinity;
+  for (let i = 2; i < positions.length; i += 3) {
+    minZ = Math.min(minZ, positions[i]);
+    maxZ = Math.max(maxZ, positions[i]);
+  }
+  return { ...mesh, positions, indices, minZ, maxZ, height: maxZ - minZ };
+}
+
 export function buildMold(c, segmentIndex, kind) {
-  const mesh = buildSegmentMesh(c, segmentIndex, kind);
-  return mesh;
+  const flipped = { ...c, stations: c.stations.map((s) => ({ ...s, twist: -s.twist })) };
+  return chordMirror(buildSegmentMesh(flipped, segmentIndex, kind));
 }

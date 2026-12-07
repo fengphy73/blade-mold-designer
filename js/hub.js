@@ -82,7 +82,7 @@ export function hubSpec(c) {
     fairing: Boolean(c.hubFairing),
     fairingHeight: height,
     wall,
-    count: Math.min(7, Math.max(3, Math.round(Number(c.rodBladeCount) || 5))),
+    count: Math.min(6, Math.max(3, Math.round(Number(c.rodBladeCount) || 5))),
     bladeFaceFromRear: 17 + extension
   };
 }
@@ -721,7 +721,7 @@ function clipAbove(api, rodMan, z) {
 
 export function companionRods(c) {
   const rows = [];
-  for (const n of [3, 4, 5, 6, 7]) {
+  for (const n of [3, 4, 5, 6]) {
     const chosen = extraFor(c, n, c.rodExtraMode || 'table');
     rows.push({
       count: n,
@@ -791,7 +791,7 @@ export function makeHubReport(parts, extras = {}) {
     輪轂本體: {
       檔名: hubBodyName(),
       印幾個: 1,
-      適用片數: '3–7 片同一個',
+      適用片數: '3–6 片同一個',
       加長量_mm: spec.extension,
       總長_mm: spec.total,
       外框_mm: body.bounds.extents.map(round2),
@@ -835,7 +835,7 @@ export function makeHubReport(parts, extras = {}) {
     整流罩: fairing ? {
       檔名: hubFairingName(),
       印幾個: 1,
-      適用片數: '3–7 片同一個，不用對位置',
+      適用片數: '3–6 片同一個，不用對位置',
       外徑_mm: HUB_FIXED.fairingR * 2,
       高度_mm: spec.fairingHeight,
       壁厚_mm: spec.wall,

@@ -192,12 +192,12 @@
             <label class="root-toggle"><input id="integratedRod" type="checkbox"><span>一起輸出一體連接棒（連接棒＋葉根轉接件，一體成形）</span></label>
             <div id="integratedRodFields" hidden>
               <div class="root-values" style="margin-top:8px">
-                <label><span class="field-title">葉片片數</span><select id="rodBladeCount"><option value="3">3 片</option><option value="4">4 片</option><option value="5" selected>5 片（3–5 片通用）</option><option value="6">6 片</option><option value="7">7 片</option></select><p class="field-help" id="rodCountHelp">連接棒與輪轂共用這個片數。3、4、5 片共用同一支棒；6 片、7 片各有一支，差在整片多斜角。</p></label>
-                <label class="wide"><span class="field-title">整片多斜角</span><select id="rodExtraMode"><option value="table" selected>預設表：3–5 片 0°、6 片 +2°、7 片 +4.3°</option><option value="gap">自動：相鄰葉根縫至少 2 mm</option></select><p class="field-help">葉片根部扭角或弦長若跟目前這組差很多，就算選預設表也會改用自動算法。</p></label>
+                <label><span class="field-title">葉片片數</span><select id="rodBladeCount"><option value="3">3 片</option><option value="4">4 片</option><option value="5" selected>5 片（3–5 片通用）</option><option value="6">6 片</option></select><p class="field-help" id="rodCountHelp">連接棒與輪轂共用這個片數。3、4、5 片共用同一支棒；6 片、7 片各有一支，差在整片多斜角。</p></label>
+                <label class="wide"><span class="field-title">整片多斜角</span><select id="rodExtraMode"><option value="table" selected>預設表：3–5 片 0°、6 片 +2°</option><option value="gap">自動：相鄰葉根縫至少 2 mm</option></select><p class="field-help">葉片根部扭角或弦長若跟目前這組差很多，就算選預設表也會改用自動算法。</p></label>
               </div>
               <div id="integratedRodResult" class="join-result" aria-live="polite">打開之後會算出多斜角、外框尺寸，以及跟旁邊那支棒的距離。</div>
               <p class="rib-output-note" id="rodInterfaceNote">內端對準輪轂：從 R12.8 到圓盤外緣 R30 維持寬 15、厚 10。分層輪轂用 1 個 M4 孔 Ø4.3（R23.5）。一體輪轂改成 2 個 M3 孔 Ø3.4。尖頭沿用 7 片輪轂的角度。離開圓盤後加粗到寬 21、厚 17。外端貼到 R72.7 的葉片凹面。橫條凹槽 6.4×3.2，槽底至少留 2.6 mm。</p>
-              <p class="rib-output-note">列印：PLA 實心、100% 填充、牆至少 4 層。棒後面（平的那面）貼床、曲面朝上，不用支撐。先試印，再拿去受力。</p>
+              <p class="rib-output-note">列印：PLA 實心、100% 填充、牆至少 4 層。平的那面（迎風側）貼床、貼葉片的曲面朝上，不用支撐。先試印，再拿去受力。葉片凹面朝迎風，黏在棒的後側。</p>
               <div class="rib-downloads" id="integratedRodDownloads"></div>
               <div id="hubBlock">
                 <h3 style="margin:14px 0 6px">輪轂</h3>
@@ -210,7 +210,7 @@
                       <label><span class="field-title">地板厚度 <span class="unit">mm</span></span><input id="hubFloor" type="number" min="4.5" max="8" step="0.1" value="6"><p class="field-help">棒座面下面的圓盤底板。預設 6 mm。</p></label>
                       <p class="field-help" id="hubScrewHelp">螺絲固定為每片 2 顆 M3，通孔 Ø3.4。內孔 R17.6 偏 −0.8、外孔 R24.2 偏 +2.8，孔心距 7.52 mm。沒有前蓋，墊圈和螺帽直接壓棒。</p>
                     </div>
-                    <label><span class="field-title">輪轂加長量 <span class="unit">mm</span></span><input id="hubExtension" type="number" min="0" max="40" step="1" value="16"><p class="field-help" id="hubLengthHelp">輪轂總長＝25＋加長量＝41 mm。葉片面離輪轂後端 33 mm。</p></label>
+                    <label><span class="field-title">輪轂加長量 <span class="unit">mm</span></span><input id="hubExtension" type="number" min="0" max="40" step="1" value="27"><p class="field-help" id="hubLengthHelp">輪轂總長＝25＋加長量＝41 mm。葉片面離輪轂後端 33 mm。</p></label>
                     <label><span class="field-title">六角棒對邊距 <span class="unit">mm</span></span><input id="hubHexSize" type="number" min="6" max="7" step="0.01" value="6.34"><p class="field-help" id="hubHexHelp">對角 7.32 mm。孔對邊＝對邊距＋補償，補償是整個對邊的增加量，不是單邊。</p></label>
                     <label><span class="field-title">孔尺寸補償 <span class="unit">mm</span></span><input id="hubHexCompensation" type="number" min="-0.2" max="0.5" step="0.01" value="0"><p class="field-help">欄位名稱和算法跟風力齒輪設計室一樣。預設 0，是整個對邊的增加量，不是單邊間隙。</p></label>
                     <label class="root-toggle"><input id="hubFairing" type="checkbox" checked><span>一起輸出整流罩（圓角錐，分開印）</span></label>

@@ -8,7 +8,7 @@ import { buildMold } from './mesh.js';
 import { buildBlade } from './blade.js';
 import { meshToStl } from './stl.js';
 import {
-  buildRod, neighborGap, previewBladeMesh, shiftMesh, fileNameForCount, stlTitleForCount, reportFromBuilds
+  alignBladeToPrintedRod, buildRod, neighborGap, previewBladeMesh, fileNameForCount, stlTitleForCount, reportFromBuilds
 } from './integrated-rod.js';
 import {
   acrossCorners, buildHubParts, companionRods, hubBodyName, hubDiscName, hubFairingName, hubSpiderName,
@@ -353,14 +353,14 @@ function syncHubReadouts(c) {
     $('hubLengthHelp').textContent = `一體輪轂總長＝25＋加長量＝${total} mm。棒座面離後端 ${lay.zFloor} mm，軸孔深 25 mm，孔底離棒座面 ${lay.seatClearance} mm。低於 15 mm 會被擋住。`;
     $('hubFixedNote').textContent = '固定不調整：圓盤 Ø60；牆頂做到總長，沒有前蓋；軸孔盲孔深 25 mm；止付 1 顆 M3，離後端 4.5 mm、方向 60°，水滴孔尖端朝後端面。整流罩 Ø61×36、中心螺絲隨高度，預設 M3×40。主軸 100 mm，輪轂插入 25 mm。';
     $('hubPrintNote').textContent = '列印：下載的 STL 已經是前面朝下。牆頂貼床，軸孔、止付螺帽槽、水滴孔朝上，不用支撐；只有棒座面要橋接（約跨 15.4 mm）。建議先印單槽座面試片。100% 填充，牆至少 4 圈。整流罩開口貼床、尖端朝上。連接棒仍是後面貼床。';
-    if (rodNote) rodNote.textContent = '一體輪轂：內端外形不變（R12.8、寬 15、厚 10），孔改成 2 個 Ø3.4。內孔 R17.6 偏 −0.8、外孔 R24.2 偏 +2.8。尖頭沿用 7 片的角度。離開圓盤後加粗到寬 21、厚 17。外端貼到 R72.7。檔名會加上 -2xm3。';
-    if (countHelp) countHelp.textContent = '連接棒與輪轂共用這個片數。3、4、5 片共用同一支棒；6 片、7 片各有一支，差在整片多斜角。一體輪轂每種片數各一個，因為槽數不同。';
+    if (rodNote) rodNote.textContent = '一體輪轂：內端外形不變（R12.8、寬 15、厚 10），孔是 2 個 Ø3.4。內孔 R17.6 偏 −0.8、外孔 R24.2 偏 +2.8。平的那面朝前，凹面貼在棒後側、朝向迎風。離開圓盤後往後加粗。檔名加上 -2xm3。R58 有束帶槽，寬 6 mm、深 1.5 mm。';
+    if (countHelp) countHelp.textContent = '連接棒與輪轂共用這個片數。3、4、5 片共用同一支棒；6 片另外一支，差在整片多斜角。上限 6 片。一體輪轂每種片數各一個，因為槽數不同。';
   } else {
     $('hubLengthHelp').textContent = `輪轂總長＝25＋加長量＝${total} mm。葉片面離輪轂後端 ${17 + c.hubExtension} mm。`;
     $('hubFixedNote').textContent = '固定不調整：圓盤 Ø60、厚 3 mm（每種片數印 2 片）；定位片厚 10 mm；輪轂外六角對角 18；M4 孔 Ø4.3、圓心 R23.5；止付螺絲離後端 4.5 mm、方向 60°。主軸 100 mm，輪轂插入 25 mm。';
     $('hubPrintNote').textContent = '列印：輪轂直立，Ø24 後端面貼床，100% 填充，牆至少 4 圈，象腳補償 0.15–0.2 mm。定位片平放，牆至少 4 圈、填充至少 50%。圓盤平放、100% 填充，每種片數印 2 片。整流罩開口貼床、尖端朝上，牆至少 4 圈、填充 15–20%。錐面不超過 45° 就不用支撐。';
-    if (rodNote) rodNote.textContent = '內端對準分層輪轂：從 R12.8 到圓盤外緣 R30 維持寬 15、厚 10，M4 孔 Ø4.3（孔心距尖點 10.7）。尖頭沿用 7 片輪轂的角度，3 到 6 片的槽比較寬，同一支內端放得進去。離開圓盤後加粗到寬 21、厚 17。外端貼到 R72.7 的葉片凹面。橫條凹槽 6.4×3.2，槽底至少留 2.6 mm。';
-    if (countHelp) countHelp.textContent = '連接棒與輪轂共用這個片數。3、4、5 片共用同一支棒；6 片、7 片各有一支，差在整片多斜角。分層輪轂的定位片、圓盤每種片數各一個。';
+    if (rodNote) rodNote.textContent = '分層輪轂：內端寬 15、厚 10，1 個 M4 孔 Ø4.3（R23.5）。凹面同樣朝迎風，貼在棒的後側。尖頭沿用 7 片槽的角度，3 到 6 片的槽比較寬。橫條凹槽開在後面。';
+    if (countHelp) countHelp.textContent = '連接棒與輪轂共用這個片數。3、4、5 片共用同一支棒；6 片另外一支。上限 6 片。分層輪轂的定位片、圓盤每種片數各一個。';
   }
 }
 
@@ -401,7 +401,7 @@ async function downloadRod(c, N) {
     const result = await buildRod(c, N, c.rodExtraMode, mode);
     const name = fileNameForCount(N, mode);
     saveBlob(new Blob([meshToStl(result.printed, stlTitleForCount(N, mode))]), name);
-    showToast(`${name} 已下載。棒後面貼床、曲面朝上。`);
+    showToast(`${name} 已下載。平的那面貼床、曲面朝上。`);
   } catch (e) { showToast(e.message); }
 }
 
@@ -410,15 +410,14 @@ async function downloadRodSet(c) {
   try {
     const mode = rodHoleMode(c);
     const rows = [];
-    for (const N of [5, 6, 7]) rows.push(await buildRod(c, N, c.rodExtraMode, mode));
+    for (const N of [5, 6]) rows.push(await buildRod(c, N, c.rodExtraMode, mode));
     const gapOf = (row, n) => +neighborGap(row.assembly, row.info.xr, row.info.zr, n, 2500).toFixed(1);
     const gaps = {
       '3to5': { '3片': gapOf(rows[0], 3), '4片': gapOf(rows[0], 4), '5片': gapOf(rows[0], 5) },
-      '6': { '6片': gapOf(rows[1], 6) },
-      '7': { '7片': gapOf(rows[2], 7) }
+      '6': { '6片': gapOf(rows[1], 6) }
     };
     rows.forEach((row, i) => {
-      const N = [5, 6, 7][i];
+      const N = [5, 6][i];
       setTimeout(() => {
         saveBlob(new Blob([meshToStl(row.printed, stlTitleForCount(N, mode))]), fileNameForCount(N, mode));
       }, i * 280);
@@ -513,11 +512,11 @@ function renderHubButtons(c) {
   };
   if (c.hubStyle === 'onepiece') {
     add(`下載 ${picked} 片一體輪轂、試片和報告`, () => downloadOnepieceCount(c, picked));
-    add('下載 3–7 片一體輪轂全套、試片和報告', () => downloadOnepieceFamily(c));
+    add('下載 3–6 片一體輪轂全套、試片和報告', () => downloadOnepieceFamily(c));
     add('只下載單槽座面試片', () => downloadCouponOnly(c));
   } else {
     add(`下載 ${picked} 片這組輪轂零件`, () => downloadHubCount(c, picked));
-    add('下載 3–7 片全套和尺寸報告', () => downloadHubFamily(c));
+    add('下載 3–6 片全套和尺寸報告', () => downloadHubFamily(c));
   }
   if (c.hubFairing) add('只下載整流罩', () => downloadFairingOnly(c));
 }
@@ -555,24 +554,24 @@ async function downloadHubCount(c, count) {
 }
 
 async function downloadHubFamily(c) {
-  showToast('正在建立 3–7 片的輪轂零件…');
+  showToast('正在建立 3–6 片的輪轂零件…');
   try {
     const family = {};
     let shared = null;
-    for (const n of [3, 4, 5, 6, 7]) {
+    for (const n of [3, 4, 5, 6]) {
       const parts = await buildHubParts({ ...c, rodBladeCount: n });
       family[n] = parts;
       if (!shared) shared = parts;
     }
     const files = [[shared.body.mesh, '輪轂本體', hubBodyName()]];
     if (shared.fairing) files.push([shared.fairing.mesh, '整流罩', hubFairingName()]);
-    for (const n of [3, 4, 5, 6, 7]) {
+    for (const n of [3, 4, 5, 6]) {
       files.push([family[n].spider.mesh, `定位片${n}片`, hubSpiderName(n)]);
       files.push([family[n].disc.mesh, `圓盤${n}片印兩片`, hubDiscName(n)]);
     }
     files.forEach((item, i) => saveMeshLater(item[0], item[1], item[2], i * 220));
     const rodGaps = {};
-    for (const n of [3, 4, 5, 6, 7]) {
+    for (const n of [3, 4, 5, 6]) {
       if (!shared.fairing) break;
       const rod = await buildRod(c, n <= 5 ? 5 : n, c.rodExtraMode);
       const fit = await measureRodFit(family[n].spec, family[n], { mesh: rod.assembly, xr: rod.info.xr, zr: rod.info.zr });
@@ -582,7 +581,7 @@ async function downloadHubFamily(c) {
       companions: companionRods(c),
       rodFit: rodGaps
     });
-    report.各片數 = Object.fromEntries([3, 4, 5, 6, 7].map((n) => [String(n), {
+    report.各片數 = Object.fromEntries([3, 4, 5, 6].map((n) => [String(n), {
       定位片: hubSpiderName(n),
       定位片外框_mm: family[n].spider.bounds.extents.map((v) => Math.round(v * 100) / 100),
       定位片體積_mm3: Math.round(family[n].spider.volume * 10) / 10,
@@ -592,7 +591,7 @@ async function downloadHubFamily(c) {
       槽到棒_mm: Math.round(family[n].spider.slotGap * 1000) / 1000
     }]));
     setTimeout(() => saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), HUB_REPORT_NAME), files.length * 220);
-    showToast('3–7 片的輪轂零件和尺寸報告已開始下載。每種圓盤都要印 2 片。');
+    showToast('3–6 片的輪轂零件和尺寸報告已開始下載。每種圓盤都要印 2 片。');
   } catch (e) { showToast(e.message); }
 }
 
@@ -626,24 +625,24 @@ async function downloadOnepieceCount(c, count) {
 }
 
 async function downloadOnepieceFamily(c) {
-  showToast('正在建立 3–7 片的一體輪轂…');
+  showToast('正在建立 3–6 片的一體輪轂…');
   try {
     const family = {};
-    for (const n of [3, 4, 5, 6, 7]) family[n] = await buildOnepiece({ ...c, rodBladeCount: n });
+    for (const n of [3, 4, 5, 6]) family[n] = await buildOnepiece({ ...c, rodBladeCount: n });
     const files = [];
-    for (const n of [3, 4, 5, 6, 7]) files.push([family[n].body.mesh, `一體輪轂${n}片`, hubOnepieceName(n)]);
+    for (const n of [3, 4, 5, 6]) files.push([family[n].body.mesh, `一體輪轂${n}片`, hubOnepieceName(n)]);
     files.push([family[5].coupon.mesh, '單槽座面試片', COUPON_NAME]);
     if (family[5].fairing) files.push([family[5].fairing.mesh, '整流罩', hubFairingName()]);
     files.forEach((item, i) => saveMeshLater(item[0], item[1], item[2], i * 220));
     const rodGaps = {};
-    for (const n of [3, 4, 5, 6, 7]) {
+    for (const n of [3, 4, 5, 6]) {
       const rod = await buildRod(c, n <= 5 ? 5 : n, c.rodExtraMode, 'm3');
       const fit = await measureOnepieceFit(family[n], { mesh: rod.assembly, xr: rod.info.xr, zr: rod.info.zr });
       rodGaps[`${n}片`] = onepieceFitSummary(fit);
     }
     const current = family[c.rodBladeCount] || family[5];
     const report = makeOnepieceReport(current, { companions: companionOnepieceRods(c), rodFit: rodGaps });
-    report.各片數 = Object.fromEntries([3, 4, 5, 6, 7].map((n) => [String(n), {
+    report.各片數 = Object.fromEntries([3, 4, 5, 6].map((n) => [String(n), {
       檔名: hubOnepieceName(n),
       外框_mm: family[n].body.bounds.extents.map((v) => Math.round(v * 100) / 100),
       體積_mm3: Math.round(family[n].body.volume * 10) / 10,
@@ -652,7 +651,7 @@ async function downloadOnepieceFamily(c) {
       整流罩到螺帽_mm: family[n].fairing ? Math.round(family[n].fairing.nut * 100) / 100 : null
     }]));
     setTimeout(() => saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), HUB_REPORT_NAME), files.length * 220);
-    showToast('3–7 片一體輪轂、單槽試片和尺寸報告已開始下載。');
+    showToast('3–6 片一體輪轂、單槽試片和尺寸報告已開始下載。');
   } catch (e) { showToast(e.message); }
 }
 
@@ -780,7 +779,7 @@ function runRodPreview(c, token, picked, buildN) {
     const y0 = bladeSvgStart(c);
     const tip = c.stations.at(-1).y;
     const y1 = Math.min(tip, Math.max(y0 + 30, 95));
-    const blade = shiftMesh(previewBladeMesh(c, result.info.extra, y0, y1), result.printShift.dx, 0, result.printShift.dz);
+    const blade = alignBladeToPrintedRod(previewBladeMesh(c, result.info.extra, y0, y1), result.info.zr, result.printShift);
     $('preview3dPanel').hidden = false;
     if (!hub || hub.error) {
       if (hub?.error) {
@@ -809,8 +808,8 @@ function runRodPreview(c, token, picked, buildN) {
       : (pose === 'assembly' ? assemblyHubExtras(result, hub, clip) : printHubExtras(result, blade, hub));
     const infoText = one
       ? (pose === 'assembly'
-        ? `組裝位置：棒坐在槽裡，棒後面離輪轂後端 ${hub.layout.zRodBack.toFixed(0)} mm，跟 v1.5.0 相同。沒有前蓋，牆頂就是前端。下載的 STL 是前面朝下，不是這個方向。`
-        : '列印擺法：一體輪轂前面朝下，牆頂貼床，只有棒座面要橋接。單槽試片用同樣的擺法。整流罩開口貼床。預覽把零件往旁邊挪開，下載的檔案各自在原點。連接棒仍是後面貼床。')
+        ? `組裝位置。迎風朝整流罩（前端、+z）。葉片凹面貼在棒的後側，朝向迎風。棒從前面放進槽，平的那面朝前。下載的輪轂 STL 是前面朝下。`
+        : '列印擺法：一體輪轂前面朝下，牆頂貼床。連接棒平的那面貼床、曲面朝上。單槽試片跟輪轂同一種擺法。')
       : (pose === 'assembly'
         ? `組裝位置：後圓盤、定位片、前圓盤疊在輪轂前端，前圓盤表面和前端齊平。連接棒 ${hub.spec.count} 支。整流罩蓋在前端。下載的 STL 不是這個位置，而是各零件的列印擺法。`
         : '列印擺法：連接棒後面貼床；輪轂直立、Ø24 面貼床；定位片和圓盤平放；整流罩開口貼床、尖端朝上。預覽把輪轂零件往旁邊挪開，下載的 STL 各自放在原點，沒有這段挪移。');
@@ -926,7 +925,14 @@ function wire() {
       }
       if (data.rootSlitMode === undefined) $('rootSlitMode').value = 'off';
       $('integratedRod').checked = Boolean(data.integratedRod);
-      if (data.rodBladeCount !== undefined) $('rodBladeCount').value = String(data.rodBladeCount);
+      let bladeCountNote = '';
+      if (data.rodBladeCount !== undefined) {
+        const n = Number(data.rodBladeCount);
+        if (n >= 7) {
+          $('rodBladeCount').value = '6';
+          bladeCountNote = '葉片片數上限是 6 片。7 片已改為 6 片。';
+        } else $('rodBladeCount').value = String(data.rodBladeCount);
+      }
       if (data.rodExtraMode === 'gap' || data.rodExtraMode === 'table') $('rodExtraMode').value = data.rodExtraMode;
       else $('rodExtraMode').value = 'table';
       $('hubOutput').checked = Boolean(data.hubOutput);
@@ -937,7 +943,7 @@ function wire() {
       for (const id of hubNumIds) if (data[id] !== undefined) $(id).value = data[id];
       if (Array.isArray(data.stations) && data.stations.length >= 2) renderStationRows(data.stations);
       update();
-      showToast('參數已載入。');
+      showToast(bladeCountNote || '參數已載入。');
     } catch { showToast('無法讀取參數檔。'); }
     e.target.value = '';
   });

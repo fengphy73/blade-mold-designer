@@ -217,7 +217,7 @@ export const ROD_KEYS = ['integratedRod', 'rodBladeCount', 'rodExtraMode'];
 
 export const HUB_KEYS = ['hubOutput', 'hubStyle', 'hubFloor', 'hubExtension', 'hubHexSize', 'hubHexCompensation', 'hubFairing', 'hubFairingHeight', 'hubFairingWall', 'hubAdvanced', 'hubHexClearance', 'hubSlotClearance'];
 const HUB_DEFAULTS = {
-  hubExtension: 16,
+  hubExtension: 27,
   hubFloor: 6,
   hubHexSize: 6.34,
   hubHexCompensation: 0,
@@ -279,7 +279,7 @@ export function normalizeHub(c) {
   return notes;
 }
 
-/** 一體連接棒：預設關閉。片數只接受 3–7，多斜角只有「預設表」和「自動算縫」。 */
+/** 一體連接棒：預設關閉。片數只接受 3–6，多斜角只有「預設表」和「自動算縫」。 */
 export function normalizeIntegratedRod(c) {
   const notes = [];
   c.integratedRod = Boolean(c.integratedRod);
@@ -287,9 +287,12 @@ export function normalizeIntegratedRod(c) {
   if (!Number.isFinite(n)) {
     if (c.rodBladeCount !== undefined && c.rodBladeCount !== '') notes.push('連接棒的葉片片數無法辨識，已改為 5 片。');
     n = 5;
-  } else if (n < 3 || n > 7) {
-    const fixed = Math.min(7, Math.max(3, Math.round(n)));
-    notes.push(`連接棒的葉片片數請設定在 3–7，已改為 ${fixed} 片。`);
+  } else if (Math.round(n) === 7) {
+    notes.push('葉片片數上限是 6 片。7 片已改為 6 片。');
+    n = 6;
+  } else if (n < 3 || n > 6) {
+    const fixed = Math.min(6, Math.max(3, Math.round(n)));
+    notes.push(`連接棒的葉片片數請設定在 3–6，已改為 ${fixed} 片。`);
     n = fixed;
   } else n = Math.round(n);
   c.rodBladeCount = n;
