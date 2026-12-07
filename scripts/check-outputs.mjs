@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { writeFileSync, mkdirSync } from 'fs';
 import { defaultConfig, validateConfig, worldToLocal, station, rawStation, bladeSvgStart } from '../js/model.js';
 import { effectiveJoint, seamProfile, widthAt, jointDepthMm } from '../js/joint.js';
@@ -10,6 +11,7 @@ import { RS, featureDistance, edgeDistance, featureCutLength, rootSlitWeights, r
 import { paramSets, formLike, hashOutputs } from './output-hashes.mjs';
 import { buildRod, neighborGap } from '../js/integrated-rod.js';
 import { buildHubParts, hubWarnings, measureRodFit, overhangStats, acrossCorners } from '../js/hub.js';
+import { buildOnepiece, measureOnepieceFit, analyticalHoles, seatBridgeStats } from '../js/hub-onepiece.js';
 import { readFileSync } from 'fs';
 
 const config = validateConfig(defaultConfig());
@@ -667,6 +669,108 @@ for (const n of [3, 4, 5, 6, 7]) {
   rsCheck(noFair.fairing === null && meshAnalysis(noFair.body.mesh.positions, noFair.body.mesh.indices).watertight, 'fairing can be turned off');
 }
 console.log(`hub checks included in the ${rsTests} assertions above`);
+
+// ---------------------------------------------------------------------------
+// v1.6.0 一體輪轂。分層與未勾選必須跟 v1.5.0 的 STL 逐位元相同。
+// ---------------------------------------------------------------------------
+console.log('\n=== v1.6.0 one-piece hub ===');
+{
+  const sha = (mesh, title) => createHash('sha256').update(Buffer.from(meshToStl(mesh, title))).digest('hex');
+  const v15 = {
+    rod: 'c50795c6c56853a764e626ae266eadbdeb34fa9d2e57bff0746254c1be160fff',
+    body: '0515ed58b348535ce170825db08234e1c7327b3e13076f480e4ddf576c6366ce',
+    spider: '5da11cdc8175a12f559ba0210929a63d9930594ef5cfd7e26f43932eb3930dc8',
+    disc: '092015c1f3bef81151ff02b2f76a8b797501cf821f1c6b5e640e824615315bb3',
+    fairing: '2c6a8ad7facc4cb101da4c3bcda4da7537ba530c1c5d7cd9950ea7f3353f2be0'
+  };
+  const offRod = await buildRod(validateConfig(defaultConfig()), 5, 'table');
+  rsCheck(sha(offRod.printed, 'integrated-rod-3to5') === v15.rod, 'hub off: rod STL matches v1.5.0');
+  const layered = await buildHubParts(hubConfig({ hubStyle: 'layered' }));
+  const layeredRod = await buildRod(hubConfig({ hubStyle: 'layered' }), 5, 'table', 'm4');
+  rsCheck(sha(layered.body.mesh, '輪轂本體') === v15.body, 'layered hub body matches v1.5.0');
+  rsCheck(sha(layered.spider.mesh, '定位片5片') === v15.spider, 'layered spider matches v1.5.0');
+  rsCheck(sha(layered.disc.mesh, '圓盤5片印兩片') === v15.disc, 'layered disc matches v1.5.0');
+  rsCheck(sha(layered.fairing.mesh, '整流罩') === v15.fairing, 'layered fairing matches v1.5.0');
+  rsCheck(sha(layeredRod.printed, 'integrated-rod-3to5') === v15.rod, 'layered rod stays the 1-hole M4 version');
+  const savedOff = configFileText(validateConfig(defaultConfig()));
+  rsCheck(!savedOff.includes('hubStyle') && !savedOff.includes('hubFloor'), 'hub off: parameter file does not mention the new style fields');
+  const blocked = validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, hubStyle: 'onepiece', hubExtension: 10 });
+  rsCheck(blocked.hubExtension === 15 && blocked.hubNotes.some((s) => s.includes('棒座面')), 'one-piece blocks an extension that would break into the seat');
+  const stillLayered = validateConfig({ ...defaultConfig(), integratedRod: true, hubOutput: true, hubStyle: 'layered', hubExtension: 0 });
+  rsCheck(stillLayered.hubExtension === 0 && stillLayered.hubStyle === 'layered', 'layered style still allows extension 0');
+  const math = analyticalHoles(0.2);
+  rsCheck(math.washerGap >= 0.5, `washer gap ${math.washerGap.toFixed(3)} mm`);
+  rsCheck(math.nutGap >= 1.0, `M3 nut gap ${math.nutGap.toFixed(3)} mm (across corners ${math.nutAcrossCorners.toFixed(2)})`);
+  rsCheck(math.holeToRod >= 3.0, `hole edge to rod ${math.holeToRod.toFixed(3)} mm`);
+  rsCheck(math.meat >= 4.0, `meat between holes ${math.meat.toFixed(3)} mm`);
+  rsCheck(math.nutGapIfAcrossCorners808 < 0, 'across-corners 8.08 is the M4 nut and does not fit this pitch; recorded, not used');
+  const necks = { 3: 19.13, 4: 13.35, 5: 9.2, 6: 6.22, 7: 4.0 };
+  const masses = { 3: 66.0, 4: 62.2, 5: 58.3, 6: 54.5, 7: 50.6 };
+  for (const n of [3, 4, 5, 6, 7]) {
+    const built = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', rodBladeCount: n, hubFloor: 6 }));
+    const bodyA = meshAnalysis(built.body.mesh.positions, built.body.mesh.indices);
+    const couponA = meshAnalysis(built.coupon.mesh.positions, built.coupon.mesh.indices);
+    const fairA = meshAnalysis(built.fairing.mesh.positions, built.fairing.mesh.indices);
+    rsCheck(bodyA.watertight && bodyA.components === 1 && couponA.watertight && couponA.components === 1 && fairA.watertight, `N=${n} one-piece parts are single closed solids`);
+    rsCheck(Math.abs(built.layout.total - 41) < 1e-6 && Math.abs(built.body.bounds.extents[2] - 41) < 0.05, `N=${n} length 41`);
+    near(built.body.bounds.extents[0], 60, 0.05, `N=${n} one-piece width`);
+    near(built.body.mass, masses[n], 0.4, `N=${n} PLA mass`);
+    near(built.measures.neck, necks[n], 0.15, `N=${n} wall between slots`);
+    near(built.body.bore.acrossFlats, 6.34, 0.02, `N=${n} one-piece shaft flats`);
+    rsCheck(Math.abs(built.measures.hardwareOverlapBack) < 0.05 && Math.abs(built.measures.hardwareOverlapFront) < 0.05, `N=${n} hardware does not intersect the body`);
+    rsCheck(built.fairing.nut >= 0.9, `N=${n} fairing to nut ${built.fairing.nut.toFixed(3)}`);
+    rsCheck(built.fairing.washer >= 2.0, `N=${n} fairing to washer ${built.fairing.washer.toFixed(3)}`);
+    rsCheck(built.fairing.tail >= 2.0, `N=${n} fairing to screw tail ${built.fairing.tail.toFixed(3)}`);
+    rsCheck(built.fairing.hardwareOverlap < 0.05 && Math.abs(built.fairing.bodyOverlap) < 0.05, `N=${n} fairing does not intersect hardware or the hub`);
+    rsCheck(built.measures.setWall.槽內端到軸孔平面_mm >= 2.0, `N=${n} set-screw pocket wall ${built.measures.setWall.槽內端到軸孔平面_mm}`);
+    rsCheck(built.measures.setWall.槽外端兩角到圓柱外面_mm >= 3.0, `N=${n} set-screw outer corner ${built.measures.setWall.槽外端兩角到圓柱外面_mm}`);
+    rsCheck(built.measures.overhang.otherOverhangArea < 1, `N=${n} no unexpected overhang (${built.measures.overhang.otherOverhangArea.toFixed(2)} mm²)`);
+    rsCheck(built.measures.overhang.bridgeArea > 200, `N=${n} seat bridge is present`);
+    rsCheck(built.measures.overhang.slopeFromVertical <= 45.6, `N=${n} print slope ${built.measures.overhang.slopeFromVertical.toFixed(2)}°`);
+    const rod = await buildRod(hubConfig({ hubStyle: 'onepiece' }), n <= 5 ? 5 : n, 'table', 'm3');
+    rsCheck(rod.info.holeMode === 'm3', `N=${n} rod is the 2-hole version`);
+    const fit = await measureOnepieceFit(built, { mesh: rod.assembly, xr: rod.info.xr, zr: rod.info.zr });
+    rsCheck(Math.abs(fit.overlap) < 0.05, `N=${n} rod does not intersect the one-piece hub`);
+    rsCheck(fit.fairingGap >= 2.4, `N=${n} fairing to rod ${fit.fairingGap.toFixed(2)}`);
+    rsCheck(fit.fairingAbove >= 2.5, `N=${n} fairing to rod above the front face ${fit.fairingAbove.toFixed(2)}`);
+    rsCheck(fit.screwThroughRod < 0.05 && fit.mirrorHitsRod > 10, `N=${n} the M3 screw passes through the rod hole, the mirrored position does not`);
+    if (n === 5) {
+      const couponOver = seatBridgeStats(built.coupon.mesh, 13, null);
+      rsCheck(couponOver.otherOverhangArea < 1 && couponOver.bridgeArea > 50, 'coupon bridges only the seat');
+      rsCheck(sha(rod.printed, 'integrated-rod-3to5') !== v15.rod, '2-hole rod STL differs from the v1.5.0 1-hole rod');
+      console.log(JSON.stringify({
+        n,
+        mass: +built.body.mass.toFixed(2),
+        volume: +built.body.volume.toFixed(1),
+        neck: +built.measures.neck.toFixed(2),
+        washer: +built.fairing.washer.toFixed(2),
+        nut: +built.fairing.nut.toFixed(2),
+        tail: +built.fairing.tail.toFixed(2),
+        rod: +fit.fairingGap.toFixed(2),
+        above: +fit.fairingAbove.toFixed(2),
+        bridge: +built.measures.overhang.bridgeArea.toFixed(1),
+        pilotCap: +built.measures.overhang.pilotCapArea.toFixed(2),
+        other: +built.measures.overhang.otherOverhangArea.toFixed(3),
+        bed: +built.measures.overhang.bedArea.toFixed(0),
+        setWall: built.measures.setWall,
+        pitch: +math.pitch.toFixed(2),
+        washerGap: +math.washerGap.toFixed(2),
+        nutGap: +math.nutGap.toFixed(2),
+        meat: +math.meat.toFixed(2),
+        holeToRod: +math.holeToRod.toFixed(2)
+      }));
+    }
+  }
+  const short = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubExtension: 15, hubFairing: false }));
+  rsCheck(meshAnalysis(short.body.mesh.positions, short.body.mesh.indices).watertight && Math.abs(short.layout.seatClearance - 2) < 1e-6, 'extension 15 leaves exactly 2 mm under the seat');
+  const long = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubExtension: 40, hubFairing: false }));
+  rsCheck(Math.abs(long.body.bounds.extents[2] - 65) < 0.05, 'extension 40 makes the one-piece hub 65 mm');
+  const thin = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubFloor: 4.5, hubFairing: false }));
+  const thick = await buildOnepiece(hubConfig({ hubStyle: 'onepiece', hubFloor: 8, hubFairing: false }));
+  rsCheck(meshAnalysis(thin.body.mesh.positions, thin.body.mesh.indices).watertight && meshAnalysis(thick.body.mesh.positions, thick.body.mesh.indices).watertight, 'floor 4.5 and 8 still make one closed solid');
+  rsCheck(thin.body.mass < 58.3 && thick.body.mass > 58.3, 'thinner floor weighs less, thicker floor weighs more');
+}
+console.log(`one-piece checks included in the ${rsTests} assertions above`);
 
 if (failed) {
   console.error('\nCHECK FAILED');

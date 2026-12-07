@@ -503,7 +503,7 @@ function buildSections(B, xr, zr, gx) {
 /**
  * 做出一支連接棒。回傳組裝座標的網格（輪轂中心在原點）和躺著印的網格（棒後面貼在 z=0）。
  */
-export async function buildRod(c, N, mode = 'table') {
+export async function buildRod(c, N, mode = 'table', holeMode = 'm4') {
   const api = await initManifold();
   const chosen = extraFor(c, N, mode);
   const B = makeBlade(c, chosen.extra);
@@ -513,10 +513,22 @@ export async function buildRod(c, N, mode = 'table') {
   const xr = rc[0], zr = rc[1];
   const plan = ensureCcw(rodPlanformLocal().map(([x, y]) => [xr + x, y]));
   let bar = api.Manifold.extrude([plan], ROD.barT).translate([0, 0, zr - ROD.barT / 2]);
-  const hole = api.Manifold.cylinder(ROD.barT + 2, ROD.m4r, ROD.m4r, 64).translate([xr, ROD.rHole, zr - ROD.barT / 2 - 1]);
-  const barHoled = bar.subtract(hole);
-  drop(bar, hole);
-  bar = barHoled;
+  const useM3 = holeMode === 'm3';
+  if (useM3) {
+    // 一體輪轂：2 個 Ø3.4。座標 (橫向, 半徑)，與棒外形同一套，棒沿 +Y 時橫向 −0.8 在 −X。
+    for (const [rad, lat] of [[17.6, -0.8], [24.2, 2.8]]) {
+      const hole = api.Manifold.cylinder(ROD.barT + 2, 1.7, 1.7, 64).translate([xr + lat, rad, zr - ROD.barT / 2 - 1]);
+      const next = bar.subtract(hole);
+      bar.delete();
+      hole.delete();
+      bar = next;
+    }
+  } else {
+    const hole = api.Manifold.cylinder(ROD.barT + 2, ROD.m4r, ROD.m4r, 64).translate([xr, ROD.rHole, zr - ROD.barT / 2 - 1]);
+    const barHoled = bar.subtract(hole);
+    drop(bar, hole);
+    bar = barHoled;
+  }
   const sec = buildSections(B, xr, zr, gx);
   const blk = loft(api, sec.block, sec.ysB);
   const saddle = loft(api, sec.saddle, sec.ysS);
@@ -564,7 +576,8 @@ export async function buildRod(c, N, mode = 'table') {
     areas,
     minShankArea: minShank,
     yMin: b.minY,
-    yMax: b.maxY
+    yMax: b.maxY,
+    holeMode: useM3 ? 'm3' : 'm4'
   };
   return { assembly, printed: printed.mesh, printShift: { dx: printed.dx, dz: printed.dz }, info };
 }
@@ -621,23 +634,20 @@ export function previewBladeMesh(c, extra, y0, y1, step = 2) {
   return { positions, indices: Uint32Array.from(indices) };
 }
 
-export function fileNameForCount(count) {
-  if (count <= 5) return 'integrated-rod-3to5.stl';
-  if (count === 6) return 'integrated-rod-6.stl';
-  return 'integrated-rod-7.stl';
+export function fileNameForCount(count, holeMode = 'm4') {
+  const stem = count <= 5 ? 'integrated-rod-3to5' : count === 6 ? 'integrated-rod-6' : 'integrated-rod-7';
+  return holeMode === 'm3' ? `${stem}-2xm3.stl` : `${stem}.stl`;
 }
 
-export function stlTitleForCount(count) {
-  if (count <= 5) return 'integrated-rod-3to5';
-  if (count === 6) return 'integrated-rod-6';
-  return 'integrated-rod-7';
+export function stlTitleForCount(count, holeMode = 'm4') {
+  return fileNameForCount(count, holeMode).replace(/\.stl$/, '');
 }
 
 function round1(v) { return Math.round(v * 10) / 10; }
 function round2(v) { return Math.round(v * 100) / 100; }
 function round0(v) { return Math.round(v); }
 
-export function reportFromBuilds(rows, gaps) {
+export function reportFromBuilds(rows, gaps, holeMode = 'm4') {
   const pack = (row) => ({
     適用片數: row.info.count <= 5 ? '3、4、5' : String(row.info.count),
     整片多斜角_度: row.info.extra,
@@ -659,7 +669,22 @@ export function reportFromBuilds(rows, gaps) {
   return {
     說明: '一體連接棒（連接棒和葉根轉接件合成一個）。貼合曲面依目前葉片站位計算。躺著印：棒後面貼床、曲面朝上。',
     列印建議: 'PLA 實心、100% 填充、牆至少 4 層、棒後面貼床、曲面朝上，不用支撐。先試印再拿去受力。',
-    輪轂介面: {
+    輪轂介面: holeMode === 'm3' ? {
+      內端半徑_mm: ROD.sIn,
+      外端半徑_mm: ROD.rEnd,
+      槽內棒寬厚_mm: [ROD.barW, ROD.barT],
+      離開圓盤後加粗到_mm: [ROD.wFull, ROD.tFull],
+      加粗範圍_mm: [ROD.rRamp0, ROD.rFull],
+      螺絲: '每片 2 顆 M3，配合一體輪轂',
+      孔徑_mm: 3.4,
+      孔位_半徑_橫向_mm: [[17.6, -0.8], [24.2, 2.8]],
+      孔心距_mm: 7.52,
+      圓盤外緣_mm: ROD.rDisc,
+      棒槽間隙_每邊_mm: 0.2,
+      內端尖頭: '沿用 7 片輪轂的尖頭角（約 51.4 度），外形與 1 孔版相同，只換孔',
+      橫條凹槽_mm: [GROOVE_W, GROOVE_D],
+      槽底留料至少_mm: ROD.minFloor
+    } : {
       內端半徑_mm: ROD.sIn,
       外端半徑_mm: ROD.rEnd,
       槽內棒寬厚_mm: [ROD.barW, ROD.barT],
