@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="輸入風機葉片尺寸，預覽 NACA 2412 上翼面配對壓模並匯出封閉的分段 STL。">
-  <title>風機葉片與壓模設計器 v1.6.0</title>
+  <title>風機葉片與壓模設計器 v1.7.0</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -17,7 +17,7 @@
         <h1>風機葉片與壓模設計器</h1>
         <p class="intro" id="intro">一組互補的上、下模夾住同一片巴沙木，壓出上翼面的弧度；模具只在超出列印長度時自動拆件。</p>
       </div>
-      <div class="tag">NACA 2412 · PLA+ 原型模具 · v1.6.0</div>
+      <div class="tag">NACA 2412 · PLA+ 原型模具 · v1.7.0</div>
     </header>
 
     <div class="layout">
@@ -98,19 +98,6 @@
           </details>
           <p class="root-note">建議先用預設設定試切。若木片容易裂，增加外緣保留或圓角；若不容易貼合，再逐步縮小排距。葉根保留不切長度目前為 0 mm。</p>
         </div>
-        <div class="kerf-spec" id="ribParamsSection">
-          <h3>雷切翼肋骨架模</h3>
-          <p>每站的上模、下模剖面同排在一片木板上，以一條貫穿切線分開；底座只保留兩側定位卡槽，不設中央卡槽或固定梁。</p>
-          <div class="root-values">
-            <label><span class="field-title">翼肋板厚 <span class="unit">mm</span></span><input id="ribStockThickness" type="number" min="1" max="10" step="0.1" value="3"></label>
-            <label><span class="field-title">翼肋間距 <span class="unit">mm</span></span><input id="ribSpacing" type="number" min="3" max="40" step="1" value="10"></label>
-            <label><span class="field-title">卡榫寬度 <span class="unit">mm</span></span><input id="ribTabWidth" type="number" min="3" max="20" step="1" value="8"></label>
-            <label><span class="field-title">卡槽每側間隙 <span class="unit">mm</span></span><input id="ribSlotClearance" type="number" min="0" max="0.8" step="0.05" value="0.2"></label>
-            <label><span class="field-title">翼肋排版板寬 <span class="unit">mm</span></span><input id="ribSheetWidth" type="number" min="100" max="1200" step="10" value="600"></label>
-            <label><span class="field-title">翼肋排版板高 <span class="unit">mm</span></span><input id="ribSheetHeight" type="number" min="100" max="1200" step="10" value="400"></label>
-          </div>
-          <p class="root-note">每片站位板的紅色弧線會從板件左側切到右側，切下後得到上、下模兩片；藍字為站位編號與模具標示。底板每站只開兩個外側卡槽，中央卡槽及梳齒固定梁取消。上下模壓合時仍須以木片厚度加模具間隙留出工作空間。</p>
-        </div>
         <div class="clamp-spec" id="clampSection">
           <h3>上下模夾合鎖點</h3>
           <p>預設以外部夾具或壓重固定上下模，不額外增加鎖耳。若你想用螺絲夾合，勾選後每片上、下模會加 4 個縮短版鎖耳與 Ø3.4 mm 通孔：外伸 9 mm、沿葉片方向長 10 mm，供 M3 螺絲、墊片與螺帽使用。</p>
@@ -151,7 +138,7 @@
         <section class="panel preview" aria-labelledby="preview-title">
           <div class="preview-head">
             <div><h2 id="preview-title">模具外形預覽</h2><p id="previewSubtitle">虛線是造型站位；只有超出列印長度的接縫才會拆開</p></div>
-            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end"><label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">模具做法<select id="toolingMode" style="width:auto;min-width:150px"><option value="printed">3D 列印葉片上翼面壓模</option><option value="blade">完整翼型葉片（直接列印）</option><option value="ribs">雷切翼肋骨架模（未完成）</option></select></label><div class="stat" id="segmentStat"><strong id="segmentCount">1 件</strong><span id="segmentUnit">模具零件</span></div></div>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end"><label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">模具做法<select id="toolingMode" style="width:auto;min-width:150px"><option value="printed">3D 列印葉片上翼面壓模</option><option value="blade">完整翼型葉片（直接列印）</option></select></label><div class="stat" id="segmentStat"><strong id="segmentCount">1 件</strong><span id="segmentUnit">模具零件</span></div></div>
           </div>
           <div class="airfoil-preview">
             <div class="airfoil-preview-head"><div><strong>NACA 2412 翼型截面</strong><div id="airfoilInfo" class="airfoil-preview-info"></div></div><label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)">檢視站位<select id="airfoilStation" style="width:auto;min-width:110px"></select></label></div>
@@ -159,7 +146,6 @@
             <div class="airfoil-preview-note">前緣在左、後緣在右；截面按弦長比例繪製，圖面保持水平以清楚顯示翼型，扭角數值列在上方。</div>
           </div>
           <svg id="previewSvg" viewBox="0 0 760 430" role="img" aria-label="葉片模具俯視外形，顯示分段接縫、可選 M3 鎖耳與上翼面配對模具剖面"></svg>
-          <div class="rib-preview" id="ribPreview" hidden><strong>同板上下模剖面與底板卡槽示意</strong><svg id="ribPreviewSvg" viewBox="0 0 760 290" role="img" aria-label="上下模剖面排在同一木板，以貫穿弧形切線分開；底板不設中央卡槽"></svg><div id="ribPreviewNote" class="rib-preview-note"></div></div>
           <div class="preview-caption" id="previewCaption"><span><i class="dot" style="background:#b8d1bf"></i>下模（凹面配合）</span><span><i class="dot" style="background:#dce8df"></i>上模（凸面支撐）</span><span><i class="dot" style="background:#d7a36d"></i>巴沙木片</span><span><i class="dot" style="background:#e8c98f"></i>鎖耳（白孔為 M3 螺絲孔；勾選後顯示）</span><span><i class="dot" style="background:#c9964e"></i>定位擋邊（下模兩側；勾選後顯示）</span></div>
         </section>
 
@@ -179,7 +165,7 @@
           <p class="footer-note" id="printedFooter">雷切 SVG 只包含外輪廓與雙層短切線，沒有站位雷雕線。啟用平面接合段時，SVG 從平面段與過渡段結束處開始；模具仍按距圓心的完整葉片半徑生成。超出列印長度拆分時，STL 接縫包含全厚度鳩尾凸舌與配合凹槽，沿葉片長度方向裝合；整段列印則不建立接縫。</p>
           <div id="bladeToolingOutput" class="rib-preview" hidden>
             <h3 style="margin:0 0 6px">完整翼型葉片（直接列印）</h3>
-            <p class="rib-output-note">實體包含 NACA 2412 上、下表面，扭角與壓模相同。根部是平面封口，沒有安裝座。葉片比列印長度長時，沿用同一組鳩尾剖面分段；若接縫截面太薄放不下鳩尾，該接縫改為平面對接並在這裡提示。STL 已平放：長度沿 Y、前緣在 x 較小側、最低點貼齊 z=0。</p>
+            <p class="rib-output-note">實體包含 NACA 2412 上、下表面，扭角與壓模相同。沒勾一體連接棒時根部是平面封口，沒有安裝座；切到這個做法時預設會勾「一體連接棒」和「一體輪轂」，下面會出現「列印葉片＋連接棒一體」。葉片比列印長度長時，沿用同一組鳩尾剖面分段；若接縫截面太薄放不下鳩尾，該接縫改為平面對接並在這裡提示。STL 已平放：長度沿 Y、前緣在 x 較小側、最低點貼齊 z=0。</p>
             <div class="root-values" style="margin-bottom:8px">
               <label><span class="field-title">後緣最小厚度 <span class="unit">mm</span></span><input id="teMinThickness" type="number" min="0.4" max="4" step="0.1" value="1.2"></label>
             </div>
@@ -196,6 +182,7 @@
                 <label class="wide"><span class="field-title">整片多斜角</span><select id="rodExtraMode"><option value="table" selected>預設表：3–5 片 0°、6 片 +2°</option><option value="gap">自動：相鄰葉根縫至少 2 mm</option></select><p class="field-help">葉片根部扭角或弦長若跟目前這組差很多，就算選預設表也會改用自動算法。</p></label>
               </div>
               <div id="integratedRodResult" class="join-result" aria-live="polite">打開之後會算出多斜角、外框尺寸，以及跟旁邊那支棒的距離。</div>
+              <div id="printedBladeResult" class="join-result" aria-live="polite" hidden></div>
               <p class="rib-output-note" id="rodInterfaceNote">內端對準輪轂：從 R12.8 到圓盤外緣 R30 維持寬 15、厚 10。分層輪轂用 1 個 M4 孔 Ø4.3（R23.5）。一體輪轂改成 2 個 M3 孔 Ø3.4。尖頭沿用 7 片輪轂的角度。離開圓盤後加粗到寬 21、厚 17。外端貼到 R72.7 的葉片凹面。橫條凹槽 6.4×3.2，槽底至少留 2.6 mm。</p>
               <p class="rib-output-note">列印：PLA 實心、100% 填充、牆至少 4 層。平的那面（迎風側）貼床、貼葉片的曲面朝上，不用支撐。先試印，再拿去受力。葉片凹面朝迎風，黏在棒的後側。</p>
               <div class="rib-downloads" id="integratedRodDownloads"></div>
@@ -230,12 +217,6 @@
                 </div>
               </div>
             </div>
-          </div>
-          <div id="ribToolingOutput" class="rib-preview" hidden>
-            <h3 style="margin:0 0 6px">雷切翼肋骨架模輸出</h3>
-            <p class="rib-output-note">每站上、下模共用一片木板排版；紅線是由左至右的貫穿分割線，切下後分成上模與下模。底座只用兩個外側卡槽定位，取消中央槽和固定梁。紅線切割、藍字雷雕；尺寸 1:1 mm。</p>
-            <div id="ribOutputInfo" class="join-result" aria-live="polite"></div>
-            <div class="rib-downloads" id="ribDownloads"></div>
           </div>
         </section>
       </div>

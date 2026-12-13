@@ -3,7 +3,6 @@ import { effectiveJoint, seamProfile, profilePolyline } from './joint.js';
 import {
   clamp, station, rawStation, planformYs, surfaceZ, lowerMoldSurfaceZ, faceEnvelope, fenceStartY, reliefDepth
 } from './model.js';
-import { ribStations } from './svg-ribs.js';
 
 let jointViewAngle = 0;
 let jointExploded = false;
@@ -14,7 +13,6 @@ export function drawAll(c) {
   drawAirfoil(c);
   drawPreview(c);
   drawJoint(c);
-  drawRib(c);
 }
 
 export function bindJointControls(redraw) {
@@ -275,27 +273,4 @@ function drawJoint(c) {
   $('joint3dSvg').innerHTML = `<rect x="1" y="1" width="338" height="188" rx="7" fill="#fbfcfa"/><text x="78" y="22" text-anchor="middle" font-size="10" fill="#31573e">A 段・窄頸寬頭凸舌</text><text x="250" y="22" text-anchor="middle" font-size="10" fill="#31573e">B 段・窄口寬腹凹槽</text>${extrude(bx, 58, bPoly, '#eaf0e9', '#c2d6c7')}${extrude(24, 58, aPoly, '#dce8df', '#afc9b7')}${arrow}<line x1="40" y1="158" x2="300" y2="158" stroke="#34463b" stroke-width="1.8"/><path d="M294 153 L303 158 L294 163" fill="none" stroke="#34463b" stroke-width="1.8"/><text x="170" y="174" text-anchor="middle" font-size="8" fill="#34463b">與 STL 同一鳩尾剖面；舌根窄、外端寬</text><text x="170" y="184" text-anchor="middle" font-size="8" fill="#66716b">每側 ${joint.clearance.toFixed(1)} mm，凹槽總寬增加 ${(joint.clearance * 2).toFixed(1)} mm</text>`;
   $('jointExplode').textContent = jointExploded ? '合起' : '分開';
   drawSeamSection(mode, profile, chord, split);
-}
-
-export function drawRib(c) {
-  const ys = ribStations(c);
-  const span = c.stations.at(-1).y;
-  const step = 620 / span, x0 = 70, y0 = 55, w = 620, h = 100;
-  const chordMax = Math.max(...c.stations.map(s => s.chord));
-  let ribs = '';
-  for (const y of ys) {
-    const x = x0 + y * step;
-    const st = station(c, y);
-    const chordH = Math.max(8, st.chord / chordMax * h * 0.82);
-    const top = y0 + (h - chordH) / 2;
-    const slotWidth = c.ribStockThickness * step;
-    ribs += `<line x1="${x.toFixed(2)}" y1="${top.toFixed(2)}" x2="${x.toFixed(2)}" y2="${(top + chordH).toFixed(2)}" stroke="#557d65" stroke-width="1.2"/>`;
-    [0.2, 0.8].forEach(f => {
-      const sy = top + chordH * f;
-      const th = c.ribTabWidth / chordMax * h * 0.82;
-      ribs += `<rect x="${(x - slotWidth / 2).toFixed(2)}" y="${(sy - th / 2).toFixed(2)}" width="${slotWidth.toFixed(2)}" height="${th.toFixed(2)}" fill="#e8c98f"/>`;
-    });
-  }
-  $('ribPreviewSvg').innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="2" fill="#fff" stroke="#66716b"/><text x="${x0}" y="35" font-size="11" fill="#66716b">底板俯視：每站兩個外側卡槽，沒有中央槽</text>${ribs}<text x="${x0}" y="180" font-size="11" fill="#66716b">根部 0 mm</text><text x="${x0 + w}" y="180" text-anchor="end" font-size="11" fill="#66716b">葉尖 ${span} mm</text><text x="70" y="215" font-size="11" fill="#66716b">同一片木板：弧線切穿後分成上下模（示意）</text><path d="M110 230 H510 V268 H440 V278 H410 V268 H210 V278 H180 V268 H110 Z" fill="#fff" stroke="#557d65" stroke-width="2"/><path d="M110 249 Q300 263 510 237" fill="none" stroke="#e15b4a" stroke-width="2"/><text x="310" y="241" text-anchor="middle" font-size="10" fill="#0000ff">上模具</text><text x="310" y="267" text-anchor="middle" font-size="10" fill="#0000ff">下模具</text><text x="535" y="243" font-size="10" fill="#66716b">紅線切至兩側</text><text x="535" y="261" font-size="10" fill="#66716b">兩側卡槽固定</text>`;
-  $('ribPreviewNote').textContent = `共 ${ys.length} 片站位板；每片 SVG 同張排版含上、下模標示，紅色弧線切穿板件後分成兩片。底板每站只保留兩個外側卡槽，不輸出中央卡槽或梳齒固定梁。`;
 }
