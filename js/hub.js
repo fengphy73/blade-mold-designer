@@ -747,7 +747,7 @@ export function makeHubReport(parts, extras = {}) {
   if (spec.fairing) hardware.push(`M3×${screw.length} 中心螺絲 ×1（穿過整流罩，鎖進輪轂前端）`);
   return {
     說明: '分層輪轂。定位片槽用一體連接棒外形外偏，片數與多斜角跟連接棒同一個欄位。幾何與 v1.5.0 相同。STL 已是列印擺法。',
-    版本: 'v1.6.1',
+    版本: 'v1.7.0',
     樣式: '分層',
     螺絲: {
       規格: 'M4',

@@ -271,7 +271,7 @@ function rectAt(R, xr, zr, shrink = 0) {
   return rrect(xr - hw + shrink, xr + hw - shrink, zr - ROD.barT / 2 + shrink, zr - ROD.barT / 2 + th - shrink, rad);
 }
 
-function signedVolume(positions, indices) {
+export function signedVolume(positions, indices) {
   let v = 0;
   for (let i = 0; i < indices.length; i += 3) {
     const ia = indices[i] * 3, ib = indices[i + 1] * 3, ic = indices[i + 2] * 3;
@@ -340,7 +340,7 @@ function drop(...objs) {
   }
 }
 
-function boundsOf(positions) {
+export function boundsOf(positions) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let i = 0; i < positions.length; i += 3) {
     const x = positions[i], y = positions[i + 1], z = positions[i + 2];
@@ -352,7 +352,7 @@ function boundsOf(positions) {
 }
 
 /** 繞 Y 軸轉 180°（剛體旋轉，不改變左右手性，三角形方向不用反）。 */
-function rotateMeshY180(mesh) {
+export function rotateMeshY180(mesh) {
   const src = mesh.positions;
   const positions = new Float32Array(src.length);
   for (let i = 0; i < src.length; i += 3) {
@@ -380,7 +380,7 @@ function mirrorMeshZ(mesh, z0) {
   return { positions, indices };
 }
 
-function translateMesh(mesh, dx, dy, dz) {
+export function translateMesh(mesh, dx, dy, dz) {
   const src = mesh.positions;
   const positions = new Float32Array(src.length);
   for (let i = 0; i < src.length; i += 3) {
@@ -409,7 +409,7 @@ export function alignBladeToPrintedRod(bladeMesh, zr, printShift) {
   return translateMesh(flipped, printShift.dx, 0, printShift.dz);
 }
 
-function manifoldMesh(man) {
+export function manifoldMesh(man) {
   const m = man.getMesh();
   const np = m.numProp || 3;
   const src = m.vertProperties;
@@ -559,7 +559,9 @@ function mirrorManifoldZ(api, man, z0) {
   }));
 }
 
-export async function buildRod(c, N, mode = 'table', holeMode = 'm4') {
+export async function buildRod(c, N, mode = 'table', holeMode = 'm4', opts = {}) {
+  // opts.forPrintedBlade：給「列印葉片＋連接棒一體」用，不開巴沙木用的橫條槽與束帶槽（翼型會補滿那一帶）。
+  const forPrintedBlade = Boolean(opts.forPrintedBlade);
   const api = await initManifold();
   const chosen = extraFor(c, N, mode);
   // 扭角與多斜角取負後照原方式長棒，再沿方條中間面前後鏡射。弦線扭角不變，彎曲方向反過來，凹面改朝迎風。
@@ -605,9 +607,13 @@ export async function buildRod(c, N, mode = 'table', holeMode = 'm4') {
   let groovePoly = dedupe([...top, ...flo.reverse()]);
   groovePoly = ensureCcw(groovePoly);
   const groove = loft(api, [groovePoly, groovePoly], [ROD.barR - GROOVE_W / 2, ROD.barR + GROOVE_W / 2]);
-  const cut = part.subtract(groove);
-  drop(part, groove);
-  part = cut;
+  if (forPrintedBlade) {
+    drop(groove);
+  } else {
+    const cut = part.subtract(groove);
+    drop(part, groove);
+    part = cut;
+  }
   const areas = {};
   for (const R of [30.3, 33, 35, 40, STRAP.radius]) areas[R] = sectionArea(api, part, R);
   const minShank = Math.min(areas[30.3], areas[33]);
@@ -623,9 +629,13 @@ export async function buildRod(c, N, mode = 'table', holeMode = 'm4') {
     STRAP.radius + STRAP.width / 2,
     zr + ROD.barT / 2 + 2
   );
-  const strapped = part.subtract(strap);
-  drop(part, strap);
-  part = strapped;
+  if (forPrintedBlade) {
+    drop(strap);
+  } else {
+    const strapped = part.subtract(strap);
+    drop(part, strap);
+    part = strapped;
+  }
   const assembly = manifoldMesh(part);
   areas[STRAP.radius] = sectionArea(api, part, STRAP.radius);
   drop(part);

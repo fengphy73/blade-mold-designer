@@ -6,6 +6,7 @@ import {
 import { rootSlitSwitchLines, rootSlitOutlineStart } from './root-slits.js';
 import { buildMold } from './mesh.js';
 import { buildBlade } from './blade.js';
+import { buildPrintedBladeRod, printedNeighborGap, printedFileName } from './printed-blade-rod.js';
 import { meshToStl } from './stl.js';
 import {
   alignBladeToPrintedRod, buildRod, neighborGap, previewBladeMesh, fileNameForCount, stlTitleForCount, reportFromBuilds
@@ -392,6 +393,44 @@ function renderRodButtons(c) {
   const m3 = rodHoleMode(c) === 'm3';
   add(picked <= 5 ? (m3 ? '下載 3–5 片通用 STL（2 孔 M3）' : '下載 3–5 片通用 STL') : `下載 ${picked} 片專用 STL${m3 ? '（2 孔 M3）' : ''}`, () => downloadRod(c, rodBuildCount(picked)));
   add(m3 ? '下載三種連接棒（2 孔 M3）和尺寸報告' : '下載三種連接棒和尺寸報告', () => downloadRodSet(c));
+  if ($('toolingMode').value === 'blade') {
+    if (m3) {
+      add(`下載列印葉片＋連接棒一體（${picked <= 5 ? '3–5 片通用' : `${picked} 片專用`}）`, () => downloadPrintedBladeRod(c, rodBuildCount(picked)));
+    } else {
+      const note = document.createElement('p');
+      note.className = 'rib-output-note';
+      note.textContent = '要輸出「列印葉片＋連接棒一體」，請勾「一起輸出輪轂」並選一體輪轂（2 孔 M3）。';
+      box.append(note);
+    }
+  }
+}
+
+async function downloadPrintedBladeRod(c, N) {
+  showToast('正在建立列印葉片＋連接棒一體…');
+  try {
+    const set = await buildPrintedBladeRod(c, N, c.rodExtraMode);
+    if (set.warnings.length) { showToast(set.warnings.join(' ')); return; }
+    set.parts.forEach((part, i) => {
+      setTimeout(() => saveBlob(new Blob([meshToStl(part.printed, printedFileName(set.count, i).replace(/\.stl$/, ''))]), printedFileName(set.count, i)), i * 280);
+    });
+    const report = {
+      版本: 'v1.7.0',
+      片數: set.count <= 5 ? '3–5 片通用' : `${set.count} 片專用`,
+      多斜角_deg: set.extra,
+      翼型起點_mm: set.airfoilStart,
+      相鄰葉片最近_mm: +printedNeighborGap(set, 2500).toFixed(1),
+      各段: set.parts.map((p, i) => ({
+        檔名: printedFileName(set.count, i),
+        範圍_mm: `${p.start.toFixed(1)}–${p.end.toFixed(1)}`,
+        列印外框_mm: p.extents.map(v => +v.toFixed(1)),
+        實心重_g: +p.solidGrams.toFixed(1),
+        擺法: i === 0 ? '棒的平面（迎風側）貼床，翼型下面加樹狀支撐' : '直立，接縫面貼床'
+      })),
+      列印建議: '棒（R12.8–R72.7）100% 填充、牆至少 4 圈；翼型牆 3 圈、填充 10–15%。鳩尾用 AB 膠或快乾膠黏合。'
+    };
+    setTimeout(() => saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), 'printed-blade-rod-report.json'), set.parts.length * 280 + 200);
+    showToast(`${set.parts.length} 段葉片和報告已開始下載。第 1 段棒的平面貼床；其他段直立印。`);
+  } catch (e) { showToast(e.message); }
 }
 
 async function downloadRod(c, N) {

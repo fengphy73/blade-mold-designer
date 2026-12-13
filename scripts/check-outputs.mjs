@@ -13,6 +13,7 @@ import { buildRod, neighborGap } from '../js/integrated-rod.js';
 import { buildHubParts, hubWarnings, measureRodFit, overhangStats, acrossCorners } from '../js/hub.js';
 import { buildOnepiece, measureOnepieceFit, analyticalHoles, seatBridgeStats } from '../js/hub-onepiece.js';
 import { readFileSync } from 'fs';
+import { buildPrintedBladeRod, printedNeighborGap } from '../js/printed-blade-rod.js';
 
 const config = validateConfig(defaultConfig());
 const segments = config.printableSegments;
@@ -797,6 +798,47 @@ console.log('\n=== v1.6.0 one-piece hub ===');
   rsCheck(thin.body.mass < 58.3 && thick.body.mass > 58.3, 'thinner floor weighs less, thicker floor weighs more');
 }
 console.log(`one-piece checks included in the ${rsTests} assertions above`);
+
+console.log('=== v1.7.0 printed blade + rod ===');
+{
+  const before = rsTests;
+  for (const printer of [250, 500]) {
+    for (const n of [5, 6]) {
+      const cfg = validateConfig({ ...defaultConfig(), printer, toolingMode: 'blade', integratedRod: true, rodBladeCount: n, hubOutput: true, hubStyle: 'onepiece' });
+      const set = await buildPrintedBladeRod(cfg, n, 'table');
+      const tag = `printer ${printer} N=${n}`;
+      rsCheck(set.parts.length === cfg.printableSegments.length, `${tag} one part per blade segment`);
+      rsCheck(set.warnings.length === 0, `${tag} every part fits the printer (${set.warnings.join(' ')})`);
+      set.parts.forEach((part, i) => {
+        const a = meshAnalysis(part.printed.positions, part.printed.indices);
+        rsCheck(a.watertight && a.components === 1 && a.volume > 0, `${tag} part ${i + 1} is one closed solid`);
+        rsCheck(Math.max(...part.extents) <= printer + 1e-6, `${tag} part ${i + 1} fits ${printer} mm`);
+        let minZ = Infinity;
+        for (let k = 2; k < part.printed.positions.length; k += 3) minZ = Math.min(minZ, part.printed.positions[k]);
+        rsCheck(Math.abs(minZ) < 1e-3, `${tag} part ${i + 1} sits on the bed`);
+      });
+      const root = set.parts[0];
+      const pp = root.printed.positions, ap = root.assembly.positions;
+      let maxDiff = 0;
+      for (let k = 0; k < pp.length; k += 3) {
+        maxDiff = Math.max(maxDiff, Math.abs(-(pp[k] - root.printShift.dx) - ap[k]), Math.abs(pp[k + 1] - ap[k + 1]), Math.abs(-(pp[k + 2] - root.printShift.dz) - ap[k + 2]));
+      }
+      rsCheck(maxDiff < 1e-3, `${tag} printed root part flipped back matches assembly (${maxDiff.toFixed(4)})`);
+      const solid = set.parts.reduce((sum, p) => sum + p.volume, 0);
+      rsCheck(solid > 150000 && solid < 175000, `${tag} total volume ${solid.toFixed(0)} mm³ (rod + full airfoil)`);
+      const hub = await buildOnepiece(cfg);
+      const fit = await measureOnepieceFit(hub, { mesh: root.assembly, xr: set.xr, zr: set.zr });
+      rsCheck(Math.abs(fit.overlap) < 0.05, `${tag} root part does not intersect the one-piece hub`);
+      rsCheck(fit.fairingGap >= 2.4 && (fit.fairingAbove == null || fit.fairingAbove >= 2.5), `${tag} root part clears the fairing`);
+      rsCheck(fit.screwThroughRod < 0.05 && fit.mirrorHitsRod > 10, `${tag} M3 screw passes through the hole of the printed blade`);
+      const gap = printedNeighborGap(set, 4000);
+      rsCheck(gap >= 2, `${tag} neighbour blade gap ${gap.toFixed(2)} mm`);
+      if (printer === 250) console.log(JSON.stringify({ n, parts: set.parts.map(p => ({ range: `${p.start.toFixed(1)}-${p.end.toFixed(1)}`, ext: p.extents.map(v => +v.toFixed(1)), g: +p.solidGrams.toFixed(1) })), gap: +gap.toFixed(2) }));
+    }
+  }
+  // 沒勾連接棒時，完整葉片 STL 跟以前一樣（buildBlade 沒改）。
+  console.log(`printed blade + rod: ${rsTests - before} assertions`);
+}
 
 if (failed) {
   console.error('\nCHECK FAILED');
