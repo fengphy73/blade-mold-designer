@@ -1,7 +1,7 @@
 import { upperSurfaceLengthRatio } from './airfoil.js';
 import { effectiveJoint, jointDepthMm, seamProfile } from './joint.js';
 import {
-  DEFAULT_STATIONS, validateConfig, station, rawStation, slitPitchRange, bladeSvgStart, reliefDepth, configFileText
+  DEFAULT_STATIONS, validateConfig, station, rawStation, slitPitchRange, bladeSvgStart, reliefDepth, configFileText, BLADE_PRESETS
 } from './model.js';
 import { rootSlitSwitchLines, rootSlitOutlineStart } from './root-slits.js';
 import { buildMold } from './mesh.js';
@@ -225,6 +225,7 @@ const MODE_DEFAULTS = {
   blade: { printer: 250, integratedRod: true, hubOutput: true, hubStyle: 'onepiece' }
 };
 const modeMemory = {};
+let lastMode = 'printed';
 
 function readModeValues() {
   return {
@@ -240,6 +241,35 @@ function writeModeValues(v) {
   $('integratedRod').checked = v.integratedRod;
   $('hubOutput').checked = v.hubOutput;
   $('hubStyle').value = v.hubStyle;
+}
+
+function sameStations(a, b) {
+  return a.length === b.length && a.every((s, i) => s.y === b[i].y && s.chord === b[i].chord && s.twist === b[i].twist);
+}
+
+/** 站位表跟哪一組預設相同就選那一組，都不同就顯示「自訂」。 */
+function syncPresetLabel(c) {
+  const hit = Object.entries(BLADE_PRESETS).find(([, p]) => sameStations(p.stations, c.stations));
+  $('bladePreset').value = hit ? hit[0] : 'custom';
+}
+
+function applyPreset(key) {
+  const preset = BLADE_PRESETS[key];
+  if (!preset) return;
+  renderStationRows(preset.stations);
+  $('rodBladeCount').value = String(preset.bladeCount);
+  if (key === 'expo' && $('toolingMode').value !== 'blade') {
+    swapModeDefaults($('toolingMode').value, 'blade');
+    $('toolingMode').value = 'blade';
+    lastMode = 'blade';
+    applyToolingMode();
+  }
+  if (key === 'expo') {
+    $('integratedRod').checked = true;
+    $('hubOutput').checked = true;
+    $('hubStyle').value = 'onepiece';
+  }
+  showToast(`已換成「${preset.label}」。`);
 }
 
 function swapModeDefaults(from, to) {
@@ -434,16 +464,17 @@ async function downloadPrintedBladeRod(c, N) {
     const set = await buildPrintedBladeRod(c, N, c.rodExtraMode);
     if (set.warnings.length) { showToast(set.warnings.join(' ')); return; }
     set.parts.forEach((part, i) => {
-      setTimeout(() => saveBlob(new Blob([meshToStl(part.printed, printedFileName(set.count, i).replace(/\.stl$/, ''))]), printedFileName(set.count, i)), i * 280);
+      setTimeout(() => saveBlob(new Blob([meshToStl(part.printed, printedFileName(set.count, i, c.stations.at(-1).y).replace(/\.stl$/, ''))]), printedFileName(set.count, i, c.stations.at(-1).y)), i * 280);
     });
     const report = {
-      版本: 'v1.7.0',
+      版本: 'v1.8.0',
+      葉尖半徑_mm: c.stations.at(-1).y,
       片數: set.count <= 5 ? '3–5 片通用' : `${set.count} 片專用`,
       多斜角_deg: set.extra,
       翼型起點_mm: set.airfoilStart,
       相鄰葉片最近_mm: +printedNeighborGap(set, 2500).toFixed(1),
       各段: set.parts.map((p, i) => ({
-        檔名: printedFileName(set.count, i),
+        檔名: printedFileName(set.count, i, c.stations.at(-1).y),
         範圍_mm: `${p.start.toFixed(1)}–${p.end.toFixed(1)}`,
         列印外框_mm: p.extents.map(v => +v.toFixed(1)),
         實心重_g: +p.solidGrams.toFixed(1),
@@ -451,7 +482,7 @@ async function downloadPrintedBladeRod(c, N) {
       })),
       列印建議: '棒（R12.8–R72.7）100% 填充、牆至少 4 圈；翼型牆 3 圈、填充 10–15%。鳩尾用 AB 膠或快乾膠黏合。'
     };
-    setTimeout(() => saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), 'printed-blade-rod-report.json'), set.parts.length * 280 + 200);
+    setTimeout(() => saveBlob(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), `printed-blade-rod-R${Math.round(c.stations.at(-1).y)}-report.json`), set.parts.length * 280 + 200);
     showToast(`${set.parts.length} 段葉片和報告已開始下載。第 1 段棒的平面貼床；其他段直立印。`);
   } catch (e) { showToast(e.message); }
 }
@@ -897,6 +928,7 @@ function update() {
       showToast(config.rootSlitNotes.join(' '));
     }
     updateLabels(config);
+    syncPresetLabel(config);
     drawAll(config);
     const mode = $('toolingMode').value;
     if (config.rodNotes?.length) {
@@ -934,7 +966,7 @@ function wire() {
   ['slitPattern1', 'slitPattern2', 'rootSlitMode'].forEach(id => $(id).addEventListener('change', update));
   rootSlitIds.forEach(id => $(id).addEventListener('change', update));
   $('airfoilStation').addEventListener('change', () => { if (config) drawAll(config); });
-  let lastMode = $('toolingMode').value;
+  $('bladePreset').addEventListener('change', () => { applyPreset($('bladePreset').value); update(); });
   $('toolingMode').addEventListener('change', () => {
     const next = $('toolingMode').value;
     swapModeDefaults(lastMode, next);

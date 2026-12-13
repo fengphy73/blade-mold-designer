@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { writeFileSync, mkdirSync } from 'fs';
-import { defaultConfig, validateConfig, worldToLocal, station, rawStation, bladeSvgStart } from '../js/model.js';
+import { defaultConfig, validateConfig, EXPO_STATIONS, BLADE_PRESETS, DEFAULT_STATIONS, worldToLocal, station, rawStation, bladeSvgStart } from '../js/model.js';
 import { effectiveJoint, seamProfile, widthAt, jointDepthMm } from '../js/joint.js';
 import { buildMold, meshAnalysis } from '../js/mesh.js';
 import { buildBlade, bladePlans, thickenedSurfaces, unrotateBlade } from '../js/blade.js';
@@ -835,6 +835,26 @@ console.log('=== v1.7.0 printed blade + rod ===');
       rsCheck(gap >= 2, `${tag} neighbour blade gap ${gap.toFixed(2)} mm`);
       if (printer === 250) console.log(JSON.stringify({ n, parts: set.parts.map(p => ({ range: `${p.start.toFixed(1)}-${p.end.toFixed(1)}`, ext: p.extents.map(v => +v.toFixed(1)), g: +p.solidGrams.toFixed(1) })), gap: +gap.toFixed(2) }));
     }
+  }
+  // v1.8.0 博覽會小葉輪：R260、5 片，25 cm 印表機一次印完。
+  {
+    const base = defaultConfig();
+    base.stations = EXPO_STATIONS.map(s => ({ ...s }));
+    const cfg = validateConfig({ ...base, printer: 250, toolingMode: 'blade', integratedRod: true, rodBladeCount: 5, hubOutput: true, hubStyle: 'onepiece' });
+    const set = await buildPrintedBladeRod(cfg, 5, 'table');
+    rsCheck(set.parts.length === 1, `expo blade is one printed part (got ${set.parts.length})`);
+    const part = set.parts[0];
+    const a = meshAnalysis(part.printed.positions, part.printed.indices);
+    rsCheck(a.watertight && a.components === 1, 'expo part is one closed solid');
+    rsCheck(Math.max(...part.extents) <= 250 + 1e-6, `expo part fits 250 mm (${Math.max(...part.extents).toFixed(1)})`);
+    rsCheck(Math.abs(set.extra) < 1e-9, `expo blade needs no extra tilt (${set.extra})`);
+    const hub = await buildOnepiece(cfg);
+    const fit = await measureOnepieceFit(hub, { mesh: part.assembly, xr: set.xr, zr: set.zr });
+    rsCheck(Math.abs(fit.overlap) < 0.05 && fit.screwThroughRod < 0.05 && fit.mirrorHitsRod > 10, 'expo part fits the one-piece hub and its M3 holes');
+    const gap = printedNeighborGap(set, 4000);
+    rsCheck(gap >= 2, `expo neighbour gap ${gap.toFixed(2)} mm`);
+    rsCheck(BLADE_PRESETS.large.stations === DEFAULT_STATIONS, 'large preset is the default station table');
+    console.log(JSON.stringify({ expo: { ext: part.extents.map(v => +v.toFixed(1)), g: +part.solidGrams.toFixed(1), gap: +gap.toFixed(2) } }));
   }
   // 沒勾連接棒時，完整葉片 STL 跟以前一樣（buildBlade 沒改）。
   console.log(`printed blade + rod: ${rsTests - before} assertions`);
