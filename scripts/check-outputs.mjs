@@ -730,6 +730,20 @@ console.log('\n=== v1.6.0 one-piece hub ===');
     rsCheck(built.measures.overhang.slopeFromVertical <= 45.6, `N=${n} print slope ${built.measures.overhang.slopeFromVertical.toFixed(2)}°`);
     const rod = await buildRod(hubConfig({ hubStyle: 'onepiece' }), n <= 5 ? 5 : n, 'table', 'm3');
     rsCheck(rod.info.holeMode === 'm3', `N=${n} rod is the 2-hole version`);
+    {
+      // 印好的棒拿起來翻面（繞 Y 轉 180°）再平移，必須和組裝位置的棒完全重合。
+      // v1.6.0 以前列印擺法用 z 反號（鏡射），印出來是左右相反的鏡像件，孔位對不上輪轂。
+      const pp = rod.printed.positions, ap = rod.assembly.positions;
+      const { dx, dz } = rod.printShift;
+      let maxDiff = 0;
+      for (let i = 0; i < pp.length; i += 3) {
+        maxDiff = Math.max(maxDiff,
+          Math.abs(-(pp[i] - dx) - ap[i]),
+          Math.abs(pp[i + 1] - ap[i + 1]),
+          Math.abs(-(pp[i + 2] - dz) - ap[i + 2]));
+      }
+      rsCheck(pp.length === ap.length && maxDiff < 1e-3, `N=${n} printed rod flipped back matches the assembled rod (max diff ${maxDiff.toFixed(4)} mm), not its mirror image`);
+    }
     const fit = await measureOnepieceFit(built, { mesh: rod.assembly, xr: rod.info.xr, zr: rod.info.zr });
     rsCheck(Math.abs(fit.overlap) < 0.05, `N=${n} rod does not intersect the one-piece hub`);
     rsCheck(fit.fairingGap >= 2.4, `N=${n} fairing to rod ${fit.fairingGap.toFixed(2)}`);

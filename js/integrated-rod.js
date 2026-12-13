@@ -351,6 +351,18 @@ function boundsOf(positions) {
   return { minX, maxX, minY, maxY, minZ, maxZ };
 }
 
+/** 繞 Y 軸轉 180°（剛體旋轉，不改變左右手性，三角形方向不用反）。 */
+function rotateMeshY180(mesh) {
+  const src = mesh.positions;
+  const positions = new Float32Array(src.length);
+  for (let i = 0; i < src.length; i += 3) {
+    positions[i] = -src[i];
+    positions[i + 1] = src[i + 1];
+    positions[i + 2] = -src[i + 2];
+  }
+  return { positions, indices: Uint32Array.from(mesh.indices) };
+}
+
 function mirrorMeshZ(mesh, z0) {
   const src = mesh.positions;
   const positions = new Float32Array(src.length);
@@ -381,7 +393,9 @@ function translateMesh(mesh, dx, dy, dz) {
 
 export function orientPrint(mesh) {
   // 組裝時平的那面在 +z（迎風）。列印把這面翻到床上，曲面朝上。
-  const flipped = mirrorMeshZ(mesh, 0);
+  // 用「繞 Y 軸轉 180°」翻面（x、z 都反號），不能只把 z 反號：只反 z 是鏡射，
+  // 印出來的棒會變成左右相反的鏡像件，翻回去裝時孔位與曲面都對不上（v1.6.0 的錯誤，v1.6.1 修正）。
+  const flipped = rotateMeshY180(mesh);
   const b = boundsOf(flipped.positions);
   const dx = -(b.minX + b.maxX) / 2;
   const dz = -b.minZ;
@@ -391,7 +405,7 @@ export function orientPrint(mesh) {
 /** 預覽用的葉片網格，跟列印擺法的棒對齊（先沿方條中間面鏡射，再跟棒一起翻到床上）。 */
 export function alignBladeToPrintedRod(bladeMesh, zr, printShift) {
   const assembled = mirrorMeshZ(bladeMesh, zr);
-  const flipped = mirrorMeshZ(assembled, 0);
+  const flipped = rotateMeshY180(assembled);
   return translateMesh(flipped, printShift.dx, 0, printShift.dz);
 }
 

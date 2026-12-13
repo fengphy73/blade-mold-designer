@@ -680,7 +680,7 @@ export function makeOnepieceReport(parts, extras = {}) {
   if (spec.fairing) hardware.push(`M3×${screw.length} 中心螺絲 ×1（穿過整流罩，鎖進輪轂前端）`);
   return {
     說明: '一體輪轂。棒槽是一體連接棒外形每邊外偏，棒用 2 顆 M3。STL 已是列印擺法：前面朝下。',
-    版本: 'v1.6.0',
+    版本: 'v1.6.1',
     樣式: '一體',
     片數: n,
     提醒: warnings,
