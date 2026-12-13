@@ -20,11 +20,10 @@ import {
   measureOnepieceFit, onepieceLayout, rodHoleMode
 } from './hub-onepiece.js';
 import { bladePlanformSvg } from './svg-blade.js';
-import { packRibSheets, ribBaseSvg, ribStations } from './svg-ribs.js';
 import { drawAll, bindJointControls } from './preview2d.js';
 import { initPreview3d, updatePreview3d } from './preview3d.js';
 
-const ids = ['wood', 'clearance', 'printer', 'jointClearance', 'jointWidth', 'jointDepth', 'jointAngle', 'rootPadLength', 'rootBlendLength', 'rootBarWidth', 'rootBarThickness', 'rootBarPosition', 'rootBarClearance', 'moldMargin', 'moldBackThickness', 'stopHeight', 'cornerRadius', 'slitLength', 'slitPitch1', 'slitPitch2', 'slitGap', 'twistPerRow', 'minSlitPitch', 'slitPitchScale', 'twistAxis', 'slitAngle', 'slitStagger', 'chordSlitPitch', 'slitRootKeep', 'slitEdgeKeep', 'ribStockThickness', 'ribSpacing', 'ribTabWidth', 'ribSlotClearance', 'ribSheetWidth', 'ribSheetHeight', 'teMinThickness'];
+const ids = ['wood', 'clearance', 'printer', 'jointClearance', 'jointWidth', 'jointDepth', 'jointAngle', 'rootPadLength', 'rootBlendLength', 'rootBarWidth', 'rootBarThickness', 'rootBarPosition', 'rootBarClearance', 'moldMargin', 'moldBackThickness', 'stopHeight', 'cornerRadius', 'slitLength', 'slitPitch1', 'slitPitch2', 'slitGap', 'twistPerRow', 'minSlitPitch', 'slitPitchScale', 'twistAxis', 'slitAngle', 'slitStagger', 'chordSlitPitch', 'slitRootKeep', 'slitEdgeKeep', 'teMinThickness'];
 const rootSlitIds = ['rootSlitTheta1', 'rootSlitTheta2', 'rootSlitBand'];
 const hubNumIds = ['hubExtension', 'hubFloor', 'hubHexSize', 'hubHexCompensation', 'hubFairingHeight', 'hubFairingWall', 'hubHexClearance', 'hubSlotClearance'];
 const paramIds = [...ids, 'rootPadEnabled', 'clampEnabled', 'locatorEnabled', 'jointManual', 'autoSlitDensity', 'slitPattern1', 'slitPattern2', 'rootSlitMode', ...rootSlitIds];
@@ -211,36 +210,47 @@ function downloadSegment(c, index) {
   }, 30);
 }
 
-function renderRibDownloads(c) {
-  const sheets = packRibSheets(c);
-  const base = ribBaseSvg(c);
-  const box = $('ribDownloads');
-  $('ribOutputInfo').textContent = `共 ${ribStations(c).length} 個站位；每張排版板同時含上、下模剖面，弧線切穿後分成兩片；排版板 ${c.ribSheetWidth} × ${c.ribSheetHeight} mm；底板 ${base.width.toFixed(1)} × ${base.height.toFixed(1)} mm；每站兩個外側卡槽。模具工作間隙參考木片 ${c.wood} mm + 模具間隙 ${c.clearance} mm = ${(c.wood + c.clearance).toFixed(1)} mm，需由上下模安裝高度留出。`;
-  const buttons = [];
-  sheets.forEach((p, i) => buttons.push({ label: `下載上下模合併翼肋 ${i + 1}/${sheets.length}`, svg: p.svg, file: `laser-upper-lower-ribs-${String(i + 1).padStart(2, '0')}.svg` }));
-  buttons.push({ label: '下載底板卡槽 SVG', svg: base.svg, file: 'laser-rib-base-slots.svg' });
-  box.innerHTML = '';
-  for (const item of buttons) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = item.label;
-    btn.addEventListener('click', () => {
-      saveBlob(new Blob([item.svg], { type: 'image/svg+xml;charset=utf-8' }), item.file);
-      showToast(`${item.file} 已下載（1:1 mm）。`);
-    });
-    box.append(btn);
-  }
-}
-
 const INTRO = {
   printed: '一組互補的上、下模夾住同一片巴沙木，壓出上翼面的弧度；模具只在超出列印長度時自動拆件。',
-  ribs: '依每個站位切出上、下翼肋剖面，插在底板上組成骨架模，用來壓製巴沙木葉片，不需要 3D 列印。',
   blade: '依站位的弦長與扭角產生上下翼面完整的 NACA 2412 實心葉片，可直接 3D 列印；超出列印長度時自動分段，以鳩尾接合。'
 };
 
+/**
+ * 壓模和直接列印各有一組預設（v1.7.0）。切換模具做法時，先記住目前這一組，再換成另一組上次的值；
+ * 第一次切到直接列印時用 MODE_DEFAULTS.blade：25 cm 印表機、葉片＋連接棒一體、一體輪轂。
+ * 葉尖半徑兩種做法都是 R450（直徑 90 cm），站位表共用。
+ */
+const MODE_DEFAULTS = {
+  printed: { printer: 500, integratedRod: false, hubOutput: false, hubStyle: 'onepiece' },
+  blade: { printer: 250, integratedRod: true, hubOutput: true, hubStyle: 'onepiece' }
+};
+const modeMemory = {};
+
+function readModeValues() {
+  return {
+    printer: Number($('printer').value),
+    integratedRod: $('integratedRod').checked,
+    hubOutput: $('hubOutput').checked,
+    hubStyle: $('hubStyle').value
+  };
+}
+
+function writeModeValues(v) {
+  $('printer').value = String(v.printer);
+  $('integratedRod').checked = v.integratedRod;
+  $('hubOutput').checked = v.hubOutput;
+  $('hubStyle').value = v.hubStyle;
+}
+
+function swapModeDefaults(from, to) {
+  const group = m => (m === 'blade' ? 'blade' : 'printed');
+  if (group(from) === group(to)) return;
+  modeMemory[group(from)] = readModeValues();
+  writeModeValues(modeMemory[group(to)] || MODE_DEFAULTS[group(to)]);
+}
+
 function applyToolingMode() {
   const mode = $('toolingMode').value;
-  const ribs = mode === 'ribs';
   const blade = mode === 'blade';
   $('intro').textContent = INTRO[mode] || INTRO.printed;
   const printed = mode === 'printed';
@@ -250,38 +260,31 @@ function applyToolingMode() {
     moldMarginField: !blade,
     moldBackField: printed,
     moldBackNote: printed,
-    printerField: !ribs,
+    printerField: true,
     rootPadSection: !blade,
     laserSvgNote: !blade,
     slitSection: !blade,
     downloadSvg: !blade,
-    ribParamsSection: ribs,
     clampSection: printed,
     locatorSection: printed,
-    jointSection: !ribs
+    jointSection: true
   };
   for (const [id, visible] of Object.entries(show)) $(id).hidden = !visible;
   $('twistAxisField').classList.toggle('wide', blade);
-  $('previewSvg').hidden = ribs || blade;
-  $('previewCaption').hidden = ribs || blade;
-  $('ribPreview').hidden = !ribs;
-  $('partList').hidden = ribs || blade;
-  $('printedFooter').hidden = ribs || blade;
-  $('ribToolingOutput').hidden = !ribs;
+  $('previewSvg').hidden = blade;
+  $('previewCaption').hidden = blade;
+  $('partList').hidden = blade;
+  $('printedFooter').hidden = blade;
   $('bladeToolingOutput').hidden = !blade;
-  $('segmentStat').hidden = ribs;
+  $('segmentStat').hidden = false;
   $('segmentUnit').textContent = blade ? '葉片零件' : '模具零件';
-  $('preview3dPanel').hidden = ribs;
-  $('previewSubtitle').textContent = ribs
-    ? '每站上下模合排在一片木板，紅線切穿分成兩片；底座只留兩側卡槽'
-    : blade
-      ? '完整翼型直接列印；超過列印長度才以鳩尾或平面對接拆件'
-      : '虛線是造型站位；只有超出列印長度的接縫才會拆開';
-  $('partsDescription').textContent = ribs
-    ? '每張翼肋 SVG 同一排版含上模具、下模具；弧形紅線由板件左側切到右側，切開後分成兩片。另輸出僅有兩側卡槽的底板 SVG；不再輸出中央卡槽或固定梁。'
-    : blade
-      ? '每一段下載一個封閉的完整翼型 STL。'
-      : 'STL 依實際列印零件下載；啟用葉根接合段時，下模只在橫條位置形成局部凹座，其他翼面維持 NACA 2412 形狀。雷切 SVG 並排輸出兩層葉片外形與短切線，單位 mm，比例 1:1。';
+  $('preview3dPanel').hidden = false;
+  $('previewSubtitle').textContent = blade
+    ? '完整翼型直接列印；超過列印長度才以鳩尾或平面對接拆件'
+    : '虛線是造型站位；只有超出列印長度的接縫才會拆開';
+  $('partsDescription').textContent = blade
+    ? '每一段下載一個封閉的完整翼型 STL。'
+    : 'STL 依實際列印零件下載；啟用葉根接合段時，下模只在橫條位置形成局部凹座，其他翼面維持 NACA 2412 形狀。雷切 SVG 並排輸出兩層葉片外形與短切線，單位 mm，比例 1:1。';
 }
 
 function drawBladeParts(c, blades) {
@@ -319,9 +322,7 @@ const PREVIEW3D_SUBTITLE = '與即將下載的 STL 同一份封閉網格。拖�
 function syncRodChrome(c) {
   const on = Boolean(c?.integratedRod);
   $('integratedRodFields').hidden = !on;
-  const ribs = $('toolingMode').value === 'ribs';
   if (on) $('preview3dPanel').hidden = false;
-  else if (ribs) $('preview3dPanel').hidden = true;
   const subtitle = $('preview3dSubtitle');
   if (subtitle) subtitle.textContent = on
     ? (c.hubOutput
@@ -376,6 +377,28 @@ function showRodResult(result, gaps) {
   const which = info.count <= 5 ? '3–5 片通用' : `${info.count} 片專用`;
   const holes = info.holeMode === 'm3' ? '內端 2 個 M3 孔 Ø3.4。' : '內端 1 個 M4 孔 Ø4.3。';
   $('integratedRodResult').textContent = `${which}：多斜角 ${info.extra.toFixed(1)}°（${info.source}）。${holes}棒長 ${info.length.toFixed(1)} mm，躺著印外框約 ${w} × ${len} × ${hgt} mm。棒離葉片 ${info.h.toFixed(2)} mm，實心約 ${info.weight.toFixed(1)} g。相鄰棒最近：${gapText}。圓盤外最細的截面約 ${info.minShankArea.toFixed(0)} mm²。`;
+}
+
+function showPrintedBladeSummary(c, token, buildN, holeMode) {
+  const el = $('printedBladeResult');
+  const on = $('toolingMode').value === 'blade' && holeMode === 'm3';
+  el.hidden = !on;
+  if (!on) return;
+  el.textContent = '正在算列印葉片＋連接棒一體…';
+  buildPrintedBladeRod(c, buildN, c.rodExtraMode).then(set => {
+    if (token !== rodToken) return;
+    const parts = set.parts.map((p, i) => {
+      const [x, y, z] = p.extents.map(v => v.toFixed(0));
+      return `第 ${i + 1} 段 R${p.start.toFixed(1)}–${p.end.toFixed(1)}，外框 ${x}×${y}×${z} mm，實心 ${p.solidGrams.toFixed(0)} g`;
+    }).join('；');
+    const solid = set.parts.reduce((sum, p) => sum + p.solidGrams, 0);
+    const gap = printedNeighborGap(set, 2500);
+    const warn = set.warnings.length ? ` ⚠ ${set.warnings.join(' ')}` : '';
+    el.textContent = `列印葉片＋連接棒一體（葉尖 R${c.stations.at(-1).y}）：${parts}。一片實心共 ${solid.toFixed(0)} g；照建議切片（棒 100%、翼型 3 圈牆＋10–15% 填充）約 ${Math.round(solid * 0.45)} g（估算）。跟旁邊葉片最近 ${gap.toFixed(1)} mm。${warn}`;
+  }).catch(err => {
+    if (token !== rodToken) return;
+    el.textContent = err?.message || '列印葉片算不出來。';
+  });
 }
 
 function renderRodButtons(c) {
@@ -815,6 +838,7 @@ function runRodPreview(c, token, picked, buildN) {
     const gaps = {};
     for (const n of counts) gaps[n] = neighborGap(result.assembly, result.info.xr, result.info.zr, n, 2000);
     showRodResult(result, gaps);
+    showPrintedBladeSummary(c, token, buildN, holeMode);
     const y0 = bladeSvgStart(c);
     const tip = c.stations.at(-1).y;
     const y1 = Math.min(tip, Math.max(y0 + 30, 95));
@@ -896,11 +920,9 @@ function update() {
         for (const kind of ['lower', 'upper']) molds.push(buildMold(config, i, kind));
       }
       drawParts(config, molds);
-      if (mode !== 'ribs' && !config.integratedRod) updatePreview3d(config, molds, 'printed');
+      if (!config.integratedRod) updatePreview3d(config, molds, 'printed');
     }
     scheduleRod(config);
-    try { renderRibDownloads(config); }
-    catch (e) { $('ribOutputInfo').textContent = e.message; $('ribDownloads').innerHTML = ''; }
   } catch (e) { showToast(e.message); }
 }
 
@@ -912,7 +934,14 @@ function wire() {
   ['slitPattern1', 'slitPattern2', 'rootSlitMode'].forEach(id => $(id).addEventListener('change', update));
   rootSlitIds.forEach(id => $(id).addEventListener('change', update));
   $('airfoilStation').addEventListener('change', () => { if (config) drawAll(config); });
-  $('toolingMode').addEventListener('change', () => { applyToolingMode(); update(); });
+  let lastMode = $('toolingMode').value;
+  $('toolingMode').addEventListener('change', () => {
+    const next = $('toolingMode').value;
+    swapModeDefaults(lastMode, next);
+    lastMode = next;
+    applyToolingMode();
+    update();
+  });
   bindJointControls(() => { if (config) drawAll(config); });
   $('stationRows').addEventListener('input', update);
   $('stationRows').addEventListener('click', e => {
