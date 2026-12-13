@@ -75,7 +75,7 @@ export async function buildPrintedBladeRod(c, N, mode = 'table') {
   const rod = await buildRod(c, N, mode, 'm3', { forPrintedBlade: true });
   const { xr, zr, extra } = rod.info;
   // 一體件從棒內端 R12.8 開始，R0–12.8 不用印。分段時把這段算進可用長度，
-  // 例如葉尖 R260 時第 1 段 12.8–260（約 247 mm）放得進 250 mm 印表機，不必切兩段。
+  // 例如葉尖 R250 時第 1 段 12.8–250（約 237 mm）放得進 250 mm 印表機，不必切兩段。
   const cs = { ...c, printer: c.printer + ROD.sIn };
   cs.printableSegments = printableSegments(cs);
   c = cs;
@@ -136,7 +136,7 @@ export function printedNeighborGap(set, samples = 8000) {
   return neighborGap(set.parts[0].assembly, set.xr, set.zr, set.count, samples);
 }
 
-/** 檔名帶葉尖半徑，大葉輪和博覽會小葉輪的檔案不會搞混，例如 printed-blade-rod-R260-3to5-01.stl。 */
+/** 檔名帶葉尖半徑，大葉輪和博覽會小葉輪的檔案不會搞混，例如 printed-blade-rod-R250-3to5-01.stl。 */
 export function printedFileName(count, index, tip) {
   const n = count <= 5 ? '3to5' : String(count);
   const r = Number.isFinite(tip) ? `R${Math.round(tip)}-` : '';

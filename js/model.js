@@ -17,25 +17,25 @@ export const DEFAULT_STATIONS = [
 /**
  * 葉片預設（v1.8.0）。
  * large：比賽／教學大葉輪，葉尖 R450（直徑 90 cm），就是 DEFAULT_STATIONS。
- * expo：科學博覽會小葉輪，葉尖 R260（直徑 52 cm），5 片、設計葉尖速比約 2.5（多片慢轉）。
+ * expo：科學博覽會小葉輪，葉尖 R250（直徑 50 cm），5 片、設計葉尖速比約 2.5（多片慢轉）。
  *   扭角照 Schmitz 最佳入流角 φ=(2/3)·atan(1/λr) 減攻角 5°；弦長照 Schmitz 弦長（CL≈0.8）取整後略收，
  *   葉根 R30 扭角加大到 55°，讓 5 片在 R35 的葉根之間還留得下空隙（連接棒自動多斜角維持 0°）。
- *   跟連接棒一體時第 1 段從 R12.8 到 R260（約 247 mm），25 cm 印表機一次印完、沒有接縫。
+ *   跟連接棒一體時第 1 段從 R12.8 到 R250（約 237 mm），25 cm 印表機一次印完、沒有接縫。
  */
 export const EXPO_STATIONS = [
   { y: 0, chord: 55, twist: 0 },
   { y: 30, chord: 55, twist: 55 },
-  { y: 60, chord: 72, twist: 35 },
-  { y: 90, chord: 76, twist: 27.8 },
-  { y: 130, chord: 72, twist: 20.8 },
-  { y: 170, chord: 64, twist: 16 },
-  { y: 215, chord: 56, twist: 12.2 },
-  { y: 260, chord: 48, twist: 9.5 }
+  { y: 60, chord: 72, twist: 34.4 },
+  { y: 90, chord: 75, twist: 27 },
+  { y: 125, chord: 71, twist: 20.8 },
+  { y: 165, chord: 63, twist: 15.8 },
+  { y: 205, chord: 55, twist: 12.3 },
+  { y: 250, chord: 47, twist: 9.5 }
 ];
 
 export const BLADE_PRESETS = Object.freeze({
   large: { label: '大葉輪（比賽／教學，R450）', stations: DEFAULT_STATIONS, bladeCount: 5 },
-  expo: { label: '博覽會小葉輪（R260、5 片、慢轉）', stations: EXPO_STATIONS, bladeCount: 5 }
+  expo: { label: '博覽會小葉輪（R250、5 片、慢轉）', stations: EXPO_STATIONS, bladeCount: 5 }
 });
 
 export function defaultConfig() {
