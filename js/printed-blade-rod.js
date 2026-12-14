@@ -10,7 +10,7 @@
  * buildBlade 是用原本的扭角正負做的；這裡把它每個頂點拆回弦向局部座標，
  * 再用連接棒那一套（扭角取負＋多斜角，然後沿方條中間面前後鏡射）放回去，所以翼型會剛好貼著棒的曲面。
  */
-import { rawStation, bladeSvgStart } from './model.js';
+import { rawStation, bladeSvgStart, printableSegments } from './model.js';
 import { buildBlade, bladePlans, unrotateBlade } from './blade.js';
 import {
   ROD, initManifold, buildRod, orientPrint, manifoldMesh, boundsOf, signedVolume, translateMesh, neighborGap
@@ -74,6 +74,11 @@ export async function buildPrintedBladeRod(c, N, mode = 'table') {
   const api = await initManifold();
   const rod = await buildRod(c, N, mode, 'm3', { forPrintedBlade: true });
   const { xr, zr, extra } = rod.info;
+  // 一體件從棒內端 R12.8 開始，R0–12.8 不用印。分段時把這段算進可用長度，
+  // 例如葉尖 R250 時第 1 段 12.8–250（約 237 mm）放得進 250 mm 印表機，不必切兩段。
+  const cs = { ...c, printer: c.printer + ROD.sIn };
+  cs.printableSegments = printableSegments(cs);
+  c = cs;
   const plans = bladePlans(c);
   const r0 = airfoilStart(c);
   const parts = [];
@@ -112,7 +117,8 @@ export async function buildPrintedBladeRod(c, N, mode = 'table') {
       warnings: blade.warnings
     });
   }
-  const tooLong = parts.filter(p => Math.max(...p.extents) > c.printer + 1e-6);
+  const printer = c.printer - ROD.sIn;
+  const tooLong = parts.filter(p => Math.max(...p.extents) > printer + 1e-6);
   return {
     count: rod.info.count,
     extra,
@@ -121,7 +127,7 @@ export async function buildPrintedBladeRod(c, N, mode = 'table') {
     rodInfo: rod.info,
     airfoilStart: r0,
     parts,
-    warnings: tooLong.map(p => `第 ${p.index + 1} 段最長 ${Math.max(...p.extents).toFixed(1)} mm，超過列印機可用長度 ${c.printer} mm，請把列印長度調小讓它多切一段。`)
+    warnings: tooLong.map(p => `第 ${p.index + 1} 段最長 ${Math.max(...p.extents).toFixed(1)} mm，超過列印機可用長度 ${printer} mm，請把列印長度調小讓它多切一段。`)
   };
 }
 
@@ -130,7 +136,9 @@ export function printedNeighborGap(set, samples = 8000) {
   return neighborGap(set.parts[0].assembly, set.xr, set.zr, set.count, samples);
 }
 
-export function printedFileName(count, index) {
+/** 檔名帶葉尖半徑，大葉輪和博覽會小葉輪的檔案不會搞混，例如 printed-blade-rod-R250-3to5-01.stl。 */
+export function printedFileName(count, index, tip) {
   const n = count <= 5 ? '3to5' : String(count);
-  return `printed-blade-rod-${n}-${String(index + 1).padStart(2, '0')}.stl`;
+  const r = Number.isFinite(tip) ? `R${Math.round(tip)}-` : '';
+  return `printed-blade-rod-${r}${n}-${String(index + 1).padStart(2, '0')}.stl`;
 }
